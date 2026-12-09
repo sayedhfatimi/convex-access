@@ -25,8 +25,8 @@ The scope's audit entries, newest first, a page at a time. It works from a query
 
 **Behaviour:**
 
-- The view depends on where the caller's access comes from, as for [`listGrants`](grants.md#listgrants). Through a grant or staff reach, the caller sees every entry.
-- Through a membership role, the owner flag or a baseline, the caller gets the owner view: entries about grants of `"hidden"` kinds never appear, and entries about grants of `"afterClose"` kinds appear only once the grant is closed. So do changes made by someone acting through such a grant. The owner gets the owner view even without the audit permission.
+- The view depends on where the caller's access comes from, as for [`listGrants`](grants.md#listgrants). Through staff reach, or a grant whose kind declares `issuers` the scope kind doesn't accept, the caller sees every entry.
+- Through anything else, the caller gets the owner view: entries about grants of `"hidden"` kinds never appear, and entries about grants of `"afterClose"` kinds appear only once the grant is closed. So do changes made by someone acting through such a grant. The owner gets the owner view even without the audit permission.
 - [`SystemAccess.listAudit`](system.md#systemaccesslistaudit) and [`SystemAccess.listAuditForSubject`](system.md#systemaccesslistauditforsubject) list the admin view from server code.
 - In the owner view, hidden entries are removed after the page is read, so **a page can be short or empty while more remain**. Keep paging until `isDone` is `true`.
 - Only entries written since the scope was created are listed, so a scope created again with an old id does not show the old scope's trail.

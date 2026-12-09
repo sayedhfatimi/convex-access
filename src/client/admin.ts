@@ -10,6 +10,7 @@ import {
   type Check,
   canAssign,
   type Decision,
+  type EvaluateInput,
   effectiveRank,
   evaluate,
   holdings,
@@ -279,11 +280,12 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
   ): Promise<Invitation[]>;
   /**
    * Grants of the scope, newest first, at most 200 (grants permission). The
-   * view depends on the side the caller's access comes from: through a grant
-   * or staff reach (the platform side), every grant; through a membership or
-   * a baseline of the scope (the scope side), the owner view, which hides
-   * `hidden` grants and `afterClose` ones still open. The owner always gets
-   * the owner view, even without the permission.
+   * view depends on the side the caller's access comes from: through staff
+   * reach, or a grant whose kind declares `issuers` the scope kind doesn't
+   * accept (the platform side), every grant; through anything else (the
+   * scope side), the owner view, which hides `hidden` grants and
+   * `afterClose` ones still open. The owner always gets the owner view, even
+   * without the permission.
    */
   listGrants<K extends KindOf<Pol>>(
     ctx: Q,
@@ -580,15 +582,37 @@ async function existingTarget(
 }
 
 /**
- * Which side of a scope a passing decision puts the caller on: a grant or
- * staff reach is the platform side (the admin view, everything); a
- * membership (its role or the owner flag) or a baseline of the scope itself
- * is the scope side (the owner view, which hides `hidden` grants and
- * `afterClose` ones still open). The view depends on the side, never on
- * which permission was checked.
+ * Which side of a scope a passing decision puts the caller on. Staff reach
+ * is the platform side (the admin view, everything). A grant is the platform
+ * side only when its grant kind declares `issuers` and the scope kind
+ * accepts none of them, so no account of the scope's own sign-in can hold
+ * it. Every other source (a membership, its owner flag, a baseline, or a
+ * grant a scope-side account could hold) is the scope side: the owner view,
+ * which hides `hidden` grants and `afterClose` ones still open. The view
+ * depends on the side, never on which permission was checked.
  */
-const sideOf = (d: Decision): "owner" | "admin" =>
-  d.via === "grant" || d.via === "reach" ? "admin" : "owner";
+function sideOf(
+  c: Compiled,
+  input: EvaluateInput,
+  kindDef: ScopeKindDef,
+  d: Decision,
+): "owner" | "admin" {
+  if (d.via === "reach") return "admin";
+  if (d.via !== "grant") return "owner";
+  const grantKind = input.lookup?.grants.find(
+    (g) => g.grantId === d.grantId,
+  )?.grantKind;
+  const grants = c.policy.grants ?? {};
+  const declared =
+    grantKind !== undefined && Object.hasOwn(grants, grantKind)
+      ? grants[grantKind]?.issuers
+      : undefined;
+  if (declared === undefined || declared.length === 0) return "owner";
+  const staffOnly = declared.every(
+    (issuer) => !acceptsIssuer(kindDef.issuers, issuer),
+  );
+  return staffOnly ? "admin" : "owner";
+}
 
 /**
  * The list view for an admin permission. The permission gates the list; the
@@ -610,7 +634,9 @@ async function viewOf(
   const opts = { grantIssuers: core.compiled.grantIssuers.get(scope.kind) };
   const check: Check = { permission: adminPermission(kindDef, key) };
   const decision = evaluate(input, check, opts);
-  if (passes(decision)) return { scope, view: sideOf(decision) };
+  if (passes(decision)) {
+    return { scope, view: sideOf(core.compiled, input, kindDef, decision) };
+  }
   if (ownerAlways && holdings(input, opts).isOwner) {
     return { scope, view: "owner" };
   }

@@ -926,11 +926,27 @@ describe("grants and lists", () => {
       reason: "ticket 8",
       durationMs: HOUR,
     });
+    // A staff-issuer support grant: the platform side, the admin view.
     const platformSide = await staff("sid").query(api.orgs.grants, {
       orgId: "acme",
     });
     expect(platformSide.map((g) => g.grantKind).sort()).toEqual([
       "breakglass",
+      "support",
+      "support",
+    ]);
+    // Breakglass declares no issuers, so a customer account can hold it: that
+    // grant is scope side, and its holder gets the owner view.
+    await t.mutation(internal.staff.openBreakglass, {
+      orgId: "acme",
+      subject: "gil",
+      role: "admin",
+      durationMs: HOUR,
+    });
+    const customerGrant = await customer("gil").query(api.orgs.grants, {
+      orgId: "acme",
+    });
+    expect(customerGrant.map((g) => g.grantKind)).toEqual([
       "support",
       "support",
     ]);
@@ -1277,5 +1293,29 @@ describe("actor and view rules beyond the example policy", () => {
     ).page.map((e) => e.action);
     expect(actions).not.toContain("invitation.created");
     expect(actions).not.toContain("invitation.revoked");
+  });
+
+  test("a grant of a kind with no issuers of its own is scope side and can't see hidden grants", async () => {
+    const { t, component, seed } = setup();
+    await seed.scope("shop", "s1", { subject: "owen", role: "admin" });
+    const open = (subject: string, grantKind: string, visibility: string) =>
+      t.mutation(component.grants.open, {
+        kind: "shop",
+        scopeId: "s1",
+        subject,
+        role: "admin",
+        grantKind,
+        reason: "r",
+        visibility: visibility as "hidden" | "afterClose" | "visible",
+        expiresAt: Date.now() + HOUR,
+        actor: { type: "system", name: "test" },
+      });
+    await open("quinn", "quiet", "hidden");
+    // Gia, a second account on the shop's own issuer, holds a breakglass grant.
+    await open("gia", "breakglass", "afterClose");
+    const gia = t.withIdentity({ issuer: ONE, subject: "gia" });
+    const shop = shared.scope("shop", "s1");
+    const seen = await gia.run((ctx) => shared.listGrants(ctx, shop));
+    expect(seen.map((g) => g.grantKind)).toEqual([]);
   });
 });

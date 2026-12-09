@@ -373,11 +373,12 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
   ): Promise<Invitation[]>;
   /**
    * Grants of the scope, newest first, at most 200 (grants permission). The
-   * view depends on the side the caller's access comes from: through a grant
-   * or staff reach (the platform side), every grant; through a membership or
-   * a baseline of the scope (the scope side), the owner view, which hides
-   * `hidden` grants and `afterClose` ones still open. The owner always gets
-   * the owner view, even without the permission.
+   * view depends on the side the caller's access comes from: through staff
+   * reach, or a grant whose kind declares `issuers` the scope kind doesn't
+   * accept (the platform side), every grant; through anything else (the
+   * scope side), the owner view, which hides `hidden` grants and
+   * `afterClose` ones still open. The owner always gets the owner view, even
+   * without the permission.
    */
   listGrants<K extends KindOf<Pol>>(
     ctx: Q,
