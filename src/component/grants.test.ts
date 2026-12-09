@@ -83,7 +83,8 @@ describe("grants", () => {
 
   test("expiry closes the grant at expiresAt", async () => {
     const t = await setup();
-    const id = await t.mutation(api.grants.open, grantArgs());
+    const expiresAt = Date.now() + 60_000;
+    const id = await t.mutation(api.grants.open, grantArgs({ expiresAt }));
     vi.advanceTimersByTime(59_000);
     await t.finishInProgressScheduledFunctions();
     expect((await t.query(api.grants.get, { grantId: id }))?.closedAt).toBe(
@@ -92,7 +93,16 @@ describe("grants", () => {
     expect(
       (await t.query(api.lookup.get, { ...org, subject: "bob" })).grants,
     ).toHaveLength(1);
-    vi.advanceTimersByTime(2_000);
+    vi.setSystemTime(expiresAt - 1);
+    await t.finishInProgressScheduledFunctions();
+    expect((await t.query(api.grants.get, { grantId: id }))?.closedAt).toBe(
+      undefined,
+    );
+    expect(
+      (await t.query(api.lookup.get, { ...org, subject: "bob" })).grants,
+    ).toHaveLength(1);
+    vi.setSystemTime(expiresAt);
+    await t.finishInProgressScheduledFunctions();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const g = await t.query(api.grants.get, { grantId: id });
     expect(g).toMatchObject({
@@ -197,6 +207,58 @@ describe("grants", () => {
       includeClosed: true,
     });
     expect(list.map((g) => g.grantId)[0]).toBe(hidden);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+
+  test("list with includeClosed false finds an open grant older than 200 closed ones", async () => {
+    const t = await setup();
+    const openId = await t.mutation(api.grants.open, grantArgs());
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("grants", {
+          ...org,
+          subject: `c${i}`,
+          role: "support",
+          grantKind: "support",
+          reason: "old",
+          visibility: "visible",
+          openedBy: sys,
+          openedAt: 1,
+          expiresAt: 2,
+          closedAt: 3,
+          closedBy: sys,
+          closeReason: "expired",
+          sessionKeys: [],
+        });
+      }
+    });
+    const open = await t.query(api.grants.list, {
+      ...org,
+      view: "admin",
+      includeClosed: false,
+    });
+    expect(open.map((g) => g.grantId)).toEqual([openId]);
+    const all = await t.query(api.grants.list, {
+      ...org,
+      view: "admin",
+      includeClosed: true,
+    });
+    expect(all).toHaveLength(200);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+
+  test("markSession refuses an expired grant whose expiry job has not run", async () => {
+    const t = await setup();
+    const expiresAt = Date.now() + 60_000;
+    const id = await t.mutation(api.grants.open, grantArgs({ expiresAt }));
+    vi.setSystemTime(expiresAt);
+    expect(
+      await t.mutation(api.grants.markSession, {
+        grantId: id,
+        sessionKey: "s",
+      }),
+    ).toBe(false);
+    expect(await auditOf(t, "grant.sessionOpened")).toHaveLength(0);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 });
