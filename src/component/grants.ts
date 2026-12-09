@@ -146,6 +146,9 @@ export const list = query({
   returns: v.array(vGrant),
   handler: async (ctx, { kind, scopeId, view, includeClosed }) => {
     await requireScope(ctx, kind, scopeId);
+    // Bounded at LIST_LIMIT rows from the index. The owner view's visibility
+    // filter runs after that bound, so an owner view of a scope with more than
+    // LIST_LIMIT newer hidden grants can return fewer rows; admin is exact.
     const rows = includeClosed
       ? await ctx.db
           .query("grants")
