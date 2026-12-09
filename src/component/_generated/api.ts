@@ -8,7 +8,11 @@
  * @module
  */
 
-import type * as status from "../status.js";
+import type * as lib_audit from "../lib/audit.js";
+import type * as lib_scope from "../lib/scope.js";
+import type * as lookup from "../lookup.js";
+import type * as members from "../members.js";
+import type * as scopes from "../scopes.js";
 
 import type {
   ApiFromModules,
@@ -18,7 +22,11 @@ import type {
 import { anyApi, componentsGeneric } from "convex/server";
 
 const fullApi: ApiFromModules<{
-  status: typeof status;
+  "lib/audit": typeof lib_audit;
+  "lib/scope": typeof lib_scope;
+  lookup: typeof lookup;
+  members: typeof members;
+  scopes: typeof scopes;
 }> = anyApi as any;
 
 /**

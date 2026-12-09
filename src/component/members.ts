@@ -1,0 +1,345 @@
+import { paginationOptsValidator } from "convex/server";
+import { v } from "convex/values";
+import { accessError } from "../shared/errors.js";
+import { vActor } from "../shared/validators.js";
+import type { Doc } from "./_generated/dataModel.js";
+import type { MutationCtx, QueryCtx } from "./_generated/server.js";
+import { mutation, query } from "./_generated/server.js";
+import { writeAudit } from "./lib/audit.js";
+import { requireScope } from "./lib/scope.js";
+
+const vMember = v.object({
+  subject: v.string(),
+  role: v.string(),
+  isOwner: v.boolean(),
+  suspended: v.boolean(),
+  grantedBy: vActor,
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+const toMember = (m: Doc<"memberships">) => ({
+  subject: m.subject,
+  role: m.role,
+  isOwner: m.isOwner,
+  suspended: m.suspendedAt !== undefined,
+  grantedBy: m.grantedBy,
+  createdAt: m.createdAt,
+  updatedAt: m.updatedAt,
+});
+
+async function findMember(
+  ctx: QueryCtx,
+  kind: string,
+  scopeId: string,
+  subject: string,
+) {
+  return await ctx.db
+    .query("memberships")
+    .withIndex("by_scope_subject", (q) =>
+      q.eq("kind", kind).eq("scopeId", scopeId).eq("subject", subject),
+    )
+    .first();
+}
+
+async function requireMember(
+  ctx: QueryCtx,
+  kind: string,
+  scopeId: string,
+  subject: string,
+): Promise<Doc<"memberships">> {
+  await requireScope(ctx, kind, scopeId);
+  const member = await findMember(ctx, kind, scopeId, subject);
+  if (!member) {
+    throw accessError(
+      "NOT_FOUND",
+      `${subject} is not a member of ${kind}:${scopeId}`,
+    );
+  }
+  return member;
+}
+
+function refuseOwner(member: Doc<"memberships">, what: string) {
+  if (member.isOwner) {
+    throw accessError(
+      "CONFLICT",
+      `The owner cannot be ${what}; transfer ownership first`,
+    );
+  }
+}
+
+/** Remove a member; the shared body of `revoke` and `leave`. */
+async function removeMember(
+  ctx: MutationCtx,
+  args: {
+    kind: string;
+    scopeId: string;
+    subject: string;
+    actor: Doc<"audit">["actor"];
+    reason?: string;
+  },
+  action: "member.revoked" | "member.left",
+  what: string,
+) {
+  const { kind, scopeId, subject, actor, reason } = args;
+  const member = await requireMember(ctx, kind, scopeId, subject);
+  refuseOwner(member, what);
+  await ctx.db.delete(member._id);
+  await writeAudit(ctx, {
+    actor,
+    action,
+    kind,
+    scopeId,
+    subject,
+    role: member.role,
+    reason,
+  });
+  return null;
+}
+
+export const get = query({
+  args: { kind: v.string(), scopeId: v.string(), subject: v.string() },
+  returns: v.union(v.null(), vMember),
+  handler: async (ctx, { kind, scopeId, subject }) => {
+    const member = await findMember(ctx, kind, scopeId, subject);
+    return member ? toMember(member) : null;
+  },
+});
+
+export const list = query({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, { kind, scopeId, paginationOpts }) => {
+    const page = await ctx.db
+      .query("memberships")
+      .withIndex("by_scope", (q) => q.eq("kind", kind).eq("scopeId", scopeId))
+      .paginate(paginationOpts);
+    return { ...page, page: page.page.map(toMember) };
+  },
+});
+
+export const ofSubject = query({
+  args: { subject: v.string(), kind: v.optional(v.string()) },
+  returns: v.array(
+    v.object({
+      kind: v.string(),
+      scopeId: v.string(),
+      role: v.string(),
+      isOwner: v.boolean(),
+      suspended: v.boolean(),
+    }),
+  ),
+  handler: async (ctx, { subject, kind }) => {
+    const rows = await ctx.db
+      .query("memberships")
+      .withIndex("by_subject", (q) => q.eq("subject", subject))
+      .take(200);
+    return rows
+      .filter((m) => kind === undefined || m.kind === kind)
+      .map((m) => ({
+        kind: m.kind,
+        scopeId: m.scopeId,
+        role: m.role,
+        isOwner: m.isOwner,
+        suspended: m.suspendedAt !== undefined,
+      }));
+  },
+});
+
+export const assign = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    subject: v.string(),
+    role: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.union(
+    v.literal("assigned"),
+    v.literal("changed"),
+    v.literal("unchanged"),
+  ),
+  handler: async (ctx, { kind, scopeId, subject, role, actor, reason }) => {
+    await requireScope(ctx, kind, scopeId);
+    const existing = await findMember(ctx, kind, scopeId, subject);
+    const now = Date.now();
+    if (!existing) {
+      await ctx.db.insert("memberships", {
+        kind,
+        scopeId,
+        subject,
+        role,
+        isOwner: false,
+        grantedBy: actor,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await writeAudit(ctx, {
+        actor,
+        action: "member.assigned",
+        kind,
+        scopeId,
+        subject,
+        role,
+        reason,
+      });
+      return "assigned" as const;
+    }
+    if (existing.role === role) return "unchanged" as const;
+    // isOwner and suspendedAt are left as they are: a role change moves neither.
+    await ctx.db.patch(existing._id, {
+      role,
+      grantedBy: actor,
+      updatedAt: now,
+    });
+    await writeAudit(ctx, {
+      actor,
+      action: "member.roleChanged",
+      kind,
+      scopeId,
+      subject,
+      role,
+      reason,
+      metadata: { from: existing.role },
+    });
+    return "changed" as const;
+  },
+});
+
+export const revoke = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    subject: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) =>
+    await removeMember(ctx, args, "member.revoked", "revoked"),
+});
+
+/** A member leaves; `actor` is a user actor and `actor.subject` is who leaves. */
+export const leave = mutation({
+  args: { kind: v.string(), scopeId: v.string(), actor: vActor },
+  returns: v.null(),
+  handler: async (ctx, { kind, scopeId, actor }) => {
+    if (actor.type !== "user") {
+      throw accessError("INVALID", "Only a user can leave a scope");
+    }
+    return await removeMember(
+      ctx,
+      { kind, scopeId, subject: actor.subject, actor },
+      "member.left",
+      "removed by leaving",
+    );
+  },
+});
+
+export const suspend = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    subject: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { kind, scopeId, subject, actor, reason }) => {
+    const member = await requireMember(ctx, kind, scopeId, subject);
+    refuseOwner(member, "suspended");
+    if (member.suspendedAt !== undefined) return null;
+    const now = Date.now();
+    await ctx.db.patch(member._id, { suspendedAt: now, updatedAt: now });
+    await writeAudit(ctx, {
+      actor,
+      action: "member.suspended",
+      kind,
+      scopeId,
+      subject,
+      role: member.role,
+      reason,
+    });
+    return null;
+  },
+});
+
+export const resume = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    subject: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { kind, scopeId, subject, actor, reason }) => {
+    const member = await requireMember(ctx, kind, scopeId, subject);
+    if (member.suspendedAt === undefined) return null;
+    await ctx.db.patch(member._id, {
+      suspendedAt: undefined,
+      updatedAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      actor,
+      action: "member.resumed",
+      kind,
+      scopeId,
+      subject,
+      role: member.role,
+      reason,
+    });
+    return null;
+  },
+});
+
+/**
+ * Move the owner flag to an unsuspended member. Both keep their roles. A scope
+ * with no owner (created without one, or recovered by the system) takes the
+ * flag with no `from`.
+ */
+export const transferOwnership = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    to: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { kind, scopeId, to, actor, reason }) => {
+    const target = await requireMember(ctx, kind, scopeId, to);
+    if (target.isOwner) {
+      throw accessError("CONFLICT", `${to} already owns ${kind}:${scopeId}`);
+    }
+    if (target.suspendedAt !== undefined) {
+      throw accessError("CONFLICT", `${to} is suspended and cannot own`);
+    }
+    const current = await ctx.db
+      .query("memberships")
+      .withIndex("by_scope_owner", (q) =>
+        q.eq("kind", kind).eq("scopeId", scopeId).eq("isOwner", true),
+      )
+      .first();
+    const now = Date.now();
+    if (current) {
+      await ctx.db.patch(current._id, { isOwner: false, updatedAt: now });
+    }
+    await ctx.db.patch(target._id, { isOwner: true, updatedAt: now });
+    await writeAudit(ctx, {
+      actor,
+      action: "owner.transferred",
+      kind,
+      scopeId,
+      subject: to,
+      role: target.role,
+      reason,
+      metadata: { from: current?.subject ?? null },
+    });
+    return null;
+  },
+});

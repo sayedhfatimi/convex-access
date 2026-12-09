@@ -23,7 +23,228 @@ import type { FunctionReference } from "convex/server";
  */
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
-    status: {
-      ping: FunctionReference<"query", "internal", {}, string, Name>;
+    lookup: {
+      get: FunctionReference<
+        "query",
+        "internal",
+        { kind: string; scopeId: string; subject: string },
+        {
+          grants: Array<{
+            expiresAt: number;
+            grantId: string;
+            grantKind: string;
+            role: string;
+          }>;
+          membership: null | {
+            isOwner: boolean;
+            role: string;
+            suspended: boolean;
+          };
+        },
+        Name
+      >;
+    };
+    members: {
+      assign: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          reason?: string;
+          role: string;
+          scopeId: string;
+          subject: string;
+        },
+        "assigned" | "changed" | "unchanged",
+        Name
+      >;
+      get: FunctionReference<
+        "query",
+        "internal",
+        { kind: string; scopeId: string; subject: string },
+        null | {
+          createdAt: number;
+          grantedBy:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          isOwner: boolean;
+          role: string;
+          subject: string;
+          suspended: boolean;
+          updatedAt: number;
+        },
+        Name
+      >;
+      leave: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          scopeId: string;
+        },
+        null,
+        Name
+      >;
+      list: FunctionReference<
+        "query",
+        "internal",
+        {
+          kind: string;
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          scopeId: string;
+        },
+        any,
+        Name
+      >;
+      ofSubject: FunctionReference<
+        "query",
+        "internal",
+        { kind?: string; subject: string },
+        Array<{
+          isOwner: boolean;
+          kind: string;
+          role: string;
+          scopeId: string;
+          suspended: boolean;
+        }>,
+        Name
+      >;
+      resume: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          reason?: string;
+          scopeId: string;
+          subject: string;
+        },
+        null,
+        Name
+      >;
+      revoke: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          reason?: string;
+          scopeId: string;
+          subject: string;
+        },
+        null,
+        Name
+      >;
+      suspend: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          reason?: string;
+          scopeId: string;
+          subject: string;
+        },
+        null,
+        Name
+      >;
+      transferOwnership: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          reason?: string;
+          scopeId: string;
+          to: string;
+        },
+        null,
+        Name
+      >;
+    };
+    scopes: {
+      create: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          owner?: { role: string; subject: string };
+          scopeId: string;
+        },
+        null,
+        Name
+      >;
     };
   };
