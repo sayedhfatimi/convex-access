@@ -3,8 +3,13 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { register } from "../../src/test.js";
 import { api, internal } from "./_generated/api.js";
-import type { QueryCtx } from "./_generated/server.js";
-import { access } from "./access.js";
+import {
+  type ActionCtx,
+  httpAction,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server.js";
+import { access, accessByUser } from "./access.js";
 import schema from "./schema.js";
 
 const SYSTEM = { type: "system", name: "test" } as const;
@@ -332,6 +337,7 @@ describe("access checks", () => {
     const userId = await t.run(
       async (ctx) =>
         await ctx.db.insert("users", {
+          issuer: CUSTOMER,
           providerSubject: "clerk_1",
           name: "Ann",
         }),
@@ -347,11 +353,26 @@ describe("access checks", () => {
 
     const ann = t.withIdentity({ issuer: CUSTOMER, subject: "clerk_1" });
     const result = await ann.query(internal.checksProbe.requireAny, args);
+    const resolved = {
+      subject: userId,
+      providerSubject: "clerk_1",
+      issuer: CUSTOMER,
+    };
     expect(result).toMatchObject({
       subject: userId,
-      caller: { subject: "clerk_1", issuer: CUSTOMER },
+      caller: resolved,
       role: "viewer",
       via: "membership",
+    });
+    // Every caller the client hands out carries the resolved subject.
+    expect(
+      await ann.query(internal.checksProbe.callerOf, { byUser: true }),
+    ).toEqual(resolved);
+    expect(result.caller).toEqual(resolved);
+    // With no resolveSubject there is no providerSubject.
+    expect(await ann.query(internal.checksProbe.callerOf, {})).toEqual({
+      subject: "clerk_1",
+      issuer: CUSTOMER,
     });
     // Without resolveSubject the membership (keyed by user id) isn't found.
     const { byUser: _, ...plain } = args;
@@ -363,6 +384,56 @@ describe("access checks", () => {
     expect(
       await codeOf(stranger.query(internal.checksProbe.requireAny, args)),
     ).toBe("UNAUTHENTICATED");
+    expect(
+      await stranger.query(internal.checksProbe.callerOf, { byUser: true }),
+    ).toBeNull();
+    // The lookup keys on issuer and subject: the same provider subject from
+    // another issuer is not Ann.
+    const impostor = t.withIdentity({ issuer: STAFF, subject: "clerk_1" });
+    expect(
+      await codeOf(impostor.query(internal.checksProbe.requireAny, args)),
+    ).toBe("UNAUTHENTICATED");
+  });
+
+  test("reach applies to a resolved subject holding the platform membership", async () => {
+    const { t, seed } = setup();
+    const staffId = await t.run(
+      async (ctx) =>
+        await ctx.db.insert("users", {
+          issuer: STAFF,
+          providerSubject: "clerk_olga",
+          name: "Olga",
+        }),
+    );
+    await seed.scope("platform", "default");
+    await seed.member("platform", "default", staffId, "ops");
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const olga = t.withIdentity({ issuer: STAFF, subject: "clerk_olga" });
+    const inOrg = (permission: string) => ({
+      kind: "org",
+      scopeId: "acme",
+      check: perm(permission),
+      byUser: true,
+    });
+
+    expect(
+      await olga.query(internal.checksProbe.requireAny, inOrg("members.read")),
+    ).toMatchObject({
+      via: "reach",
+      role: "ops",
+      subject: staffId,
+      caller: { subject: staffId, providerSubject: "clerk_olga" },
+    });
+    expect(
+      await codeOf(
+        olga.query(internal.checksProbe.requireAny, inOrg("bots.read")),
+      ),
+    ).toBe("FORBIDDEN");
+    // Without resolveSubject the platform membership (keyed by user id) is not found.
+    const { byUser: _, ...plain } = inOrg("members.read");
+    expect(
+      await codeOf(olga.query(internal.checksProbe.requireAny, plain)),
+    ).toBe("FORBIDDEN");
   });
 
   test("withCaller checks an app-verified machine caller under its own issuer", async () => {
@@ -467,5 +538,55 @@ describe("access checks", () => {
       await access.require(ctx, access.scope("platform"), { atLeast: "ops" });
     };
     expect(typeof typeOnly).toBe("function");
+  });
+
+  test("type: accessByUser keeps typo checking despite an unannotated resolveSubject", () => {
+    const a = accessByUser;
+    const typeOnly = async (ctx: QueryCtx, id: string) => {
+      // @ts-expect-error "bots.raed" is not an org permission
+      await a.require(ctx, a.scope("org", id), "bots.raed");
+      // @ts-expect-error "owner" is not an org role
+      await a.can(ctx, a.scope("org", id), { atLeast: "owner" });
+      await a.require(ctx, a.scope("org", id), "bots.read");
+    };
+    expect(typeof typeOnly).toBe("function");
+  });
+
+  test("type: query, mutation, action and HTTP action contexts are accepted", () => {
+    const machine = access.verifiedCaller({
+      issuer: "app:apikey",
+      subject: "k",
+    });
+    const inQuery = async (ctx: QueryCtx) => {
+      await access.require(ctx, access.scope("org", "a"), "bots.read");
+      await access.caller(ctx);
+      await access
+        .withCaller(machine)
+        .can(ctx, access.scope("feed", "f"), "feed.read");
+    };
+    const inMutation = async (ctx: MutationCtx) => {
+      await access.require(ctx, access.scope("org", "a"), "bots.read");
+      await access.caller(ctx);
+      await access
+        .withCaller(machine)
+        .can(ctx, access.scope("feed", "f"), "feed.read");
+    };
+    const inAction = async (ctx: ActionCtx) => {
+      await access.require(ctx, access.scope("org", "a"), "bots.read");
+      await access.caller(ctx);
+      await accessByUser.caller(ctx);
+      await access
+        .withCaller(machine)
+        .can(ctx, access.scope("feed", "f"), "feed.read");
+    };
+    const inHttp = httpAction(async (ctx) => {
+      await access.require(ctx, access.scope("org", "a"), "bots.read");
+      await access.caller(ctx);
+      await access
+        .withCaller(machine)
+        .can(ctx, access.scope("feed", "f"), "feed.read");
+      return new Response(null);
+    });
+    expect([inQuery, inMutation, inAction, inHttp].length).toBe(4);
   });
 });

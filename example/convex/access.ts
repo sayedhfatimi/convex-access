@@ -89,7 +89,9 @@ export const access = defineAccess(components.access, {
 
 /**
  * The same policy, but memberships are keyed by the app's own user id: the
- * Clerk subject is mapped through the `users` table. No user row, no caller.
+ * Clerk identity is mapped through the `users` table, keyed on issuer and
+ * subject together (a subject is unique only within its issuer). No user
+ * row, no caller.
  */
 export const accessByUser = defineAccess(components.access, {
   ...policy,
@@ -99,8 +101,8 @@ export const accessByUser = defineAccess(components.access, {
     const db = ctx.db as DatabaseReader;
     const user = await db
       .query("users")
-      .withIndex("by_provider_subject", (q) =>
-        q.eq("providerSubject", caller.subject),
+      .withIndex("by_issuer_provider_subject", (q) =>
+        q.eq("issuer", caller.issuer).eq("providerSubject", caller.subject),
       )
       .unique();
     return user?._id ?? null;

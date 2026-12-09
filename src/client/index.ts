@@ -12,10 +12,9 @@ import type {
 import { validatePolicy } from "../policy/validate";
 import type { AccessErrorCode, Caller, ScopeRef } from "../shared/types";
 import {
-  asResolved,
   type CallerCtx,
+  checkedCaller,
   makeVerifiedCaller,
-  type Resolved,
   type ResolveSubject,
   type RunQueryCtx,
   resolveCaller,
@@ -81,7 +80,11 @@ export const ACCESS_ERROR_CODES = [
 export type AccessConfig = {
   /** Derives the caller from `ctx.auth`: `clerk()`, `workos()`, `convexAuth()` or your own. */
   adapter: Adapter;
-  /** Maps the provider subject to your own user id; `null` means no caller. */
+  /**
+   * Maps the provider subject to your own user id; `null` means no caller.
+   * A trust boundary: the caller inherits the returned subject's access, so
+   * key the lookup on `caller.issuer` and `caller.subject` together.
+   */
   resolveSubject?: ResolveSubject;
 };
 
@@ -160,13 +163,13 @@ export class Access<Pol extends Policy> {
 
   /**
    * The request's caller: the adapter's, with `subject` replaced by
-   * `resolveSubject`'s result when one is configured. `null` when signed out
-   * (also in an HTTP action without a token) or when `resolveSubject`
-   * returns `null`.
+   * `resolveSubject`'s result when one is configured (the provider's subject
+   * then moves to `providerSubject`). The same caller a `CheckResult` carries.
+   * `null` when signed out (also in an HTTP action without a token) or when
+   * `resolveSubject` returns `null`.
    */
   async caller(ctx: CallerCtx): Promise<Caller | null> {
-    const who = await this.resolve(ctx);
-    return who ? { ...who.caller, subject: who.subject } : null;
+    return await this.resolve(ctx);
   }
 
   /**
@@ -227,12 +230,18 @@ export class Access<Pol extends Policy> {
   }
 
   /**
-   * Checks for a fixed caller, with no adapter call: for `verifiedCaller`
-   * callers (or one from `caller(ctx)`). Same rules as `require`, `can` and
-   * `permissions`; the caller is used as is (no `resolveSubject`). [D3]
+   * Checks for a fixed caller, with no adapter call. Same rules as
+   * `require`, `can` and `permissions`; the caller is used as is (no
+   * `resolveSubject`). [D3]
+   *
+   * **It trusts any `Caller` it is given.** A hand-built caller with a
+   * provider's issuer acts as that provider's user, and a `verifiedAt` on it
+   * passes `freshWithin`. Pass only callers from `verifiedCaller`, built for
+   * a credential your server verified (or one from `caller(ctx)`); never
+   * build one from request arguments.
    */
   withCaller(caller: Caller): CallerChecks<Pol> {
-    const who = asResolved(caller);
+    const who = checkedCaller(caller);
     const { component, compiled } = this;
     return {
       require: async (ctx, scope, check, opts) =>
@@ -244,7 +253,7 @@ export class Access<Pol extends Policy> {
     };
   }
 
-  protected async resolve(ctx: CallerCtx): Promise<Resolved | null> {
+  protected async resolve(ctx: CallerCtx): Promise<Caller | null> {
     return await resolveCaller(ctx, this.adapter, this.resolveSubject);
   }
 }

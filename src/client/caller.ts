@@ -1,11 +1,14 @@
-import type { Auth, GenericDataModel, GenericQueryCtx } from "convex/server";
+import type { Auth, GenericActionCtx, GenericDataModel } from "convex/server";
 import type { Adapter } from "../adapters/types";
 import { accessError } from "../shared/errors";
 import { normalizeIssuer } from "../shared/issuer";
 import type { Caller } from "../shared/types";
 
-/** Any Convex context that can run a query: query, mutation or action. */
-export type RunQueryCtx = Pick<GenericQueryCtx<GenericDataModel>, "runQuery">;
+/**
+ * Any Convex context that can run a query: query, mutation, action or HTTP
+ * action. (The action's `runQuery` is the narrowest of the four.)
+ */
+export type RunQueryCtx = Pick<GenericActionCtx<GenericDataModel>, "runQuery">;
 
 /**
  * A context the caller can be derived from: query, mutation, action or HTTP
@@ -24,40 +27,48 @@ export type ResolveCtx = CallerCtx & { db?: unknown };
  * Maps the provider's subject to the subject memberships are keyed by (the
  * app's own user id). Return `null` for "no such user": the request then has
  * no caller.
+ *
+ * **A trust boundary.** The caller acts as whatever subject this returns and
+ * inherits every membership, grant and reach that subject holds. Key the
+ * lookup on the issuer *and* the subject (`caller.issuer`,
+ * `caller.subject`): a subject is unique only within its issuer, so a
+ * subject-only lookup lets a token from another accepted issuer that reuses
+ * the subject become your user.
  */
 export type ResolveSubject = (
   ctx: ResolveCtx,
   caller: Caller,
 ) => Promise<string | null>;
 
-/**
- * A derived caller: `caller` as the adapter reported it (provider subject),
- * `subject` the one access is checked for (after `resolveSubject`).
- */
-export type Resolved = { caller: Caller; subject: string };
-
 const usable = (s: unknown): s is string =>
   typeof s === "string" && s.trim() !== "";
 
 /**
- * Runs the adapter, then `resolveSubject` if configured. A missing or blank
- * subject or issuer, and a `null` from `resolveSubject`, all mean no caller.
+ * Runs the adapter, then `resolveSubject` if configured, and returns the
+ * caller with the resolved `subject` (and `providerSubject` when it
+ * changed). A missing or blank subject or issuer, and a `null` from
+ * `resolveSubject`, all mean no caller.
  */
 export async function resolveCaller(
   ctx: CallerCtx,
   adapter: Adapter,
   resolveSubject: ResolveSubject | undefined,
-): Promise<Resolved | null> {
-  const caller = await adapter({
+): Promise<Caller | null> {
+  const found = await adapter({
     auth: ctx.auth,
     runQuery: ctx.runQuery.bind(ctx),
   });
-  if (!caller || !usable(caller.subject) || !usable(caller.issuer)) {
+  if (!found || !usable(found.subject) || !usable(found.issuer)) {
     return null;
   }
-  if (!resolveSubject) return { caller, subject: caller.subject };
-  const subject = await resolveSubject(ctx, caller);
-  return usable(subject) ? { caller, subject } : null;
+  // Only the client sets providerSubject.
+  const { providerSubject: _, ...caller } = found;
+  if (!resolveSubject) return caller;
+  const subject = await resolveSubject(ctx, { ...caller });
+  if (!usable(subject)) return null;
+  return subject === caller.subject
+    ? caller
+    : { ...caller, subject, providerSubject: caller.subject };
 }
 
 /** A caller the app built itself; see `Access.verifiedCaller`. */
@@ -81,13 +92,13 @@ export function makeVerifiedCaller(c: {
   return { subject: c.subject, issuer };
 }
 
-/** A caller passed to `withCaller`, as a `Resolved` with its own subject. */
-export function asResolved(caller: Caller): Resolved {
+/** Checks a caller passed to `withCaller`; it is used as is. */
+export function checkedCaller(caller: Caller): Caller {
   if (!usable(caller?.subject) || !usable(caller?.issuer)) {
     throw accessError(
       "INVALID",
       "withCaller needs a caller with a subject and issuer",
     );
   }
-  return { caller, subject: caller.subject };
+  return caller;
 }

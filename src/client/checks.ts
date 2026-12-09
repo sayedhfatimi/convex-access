@@ -9,7 +9,7 @@ import {
 import type { Policy, ScopeKindDef } from "../policy/types";
 import { accessError } from "../shared/errors";
 import type { Caller, Lookup, ScopeRef } from "../shared/types";
-import type { Resolved, RunQueryCtx } from "./caller";
+import type { RunQueryCtx } from "./caller";
 
 /** The scope id of a singleton kind, and of the `reachFrom` scope. */
 export const SINGLETON_ID = "default";
@@ -19,9 +19,13 @@ export type Via = NonNullable<Decision["via"]>;
 
 /** What a passing check returns. Never carries a rank. */
 export type CheckResult = {
-  /** The caller as the adapter reported it (provider subject), or `null`. */
+  /**
+   * The caller, or `null`. Its `subject` is the resolved one (as from
+   * `access.caller(ctx)`); `providerSubject` is set when `resolveSubject`
+   * replaced it.
+   */
   caller: Caller | null;
-  /** The subject access was checked for (after `resolveSubject`), or `null`. */
+  /** `caller.subject`: the subject access was checked for, or `null`. */
   subject: string | null;
   role: string | null;
   isOwner: boolean;
@@ -133,13 +137,17 @@ async function gather(
   component: ComponentApi,
   c: Compiled,
   given: ScopeRef,
-  who: Resolved | null,
+  who: Caller | null,
 ): Promise<EvaluateInput> {
   // A reference built by hand gets the same checks as `scope()`.
   const scope = scopeRef(c, given?.kind, given?.id);
   const kind = kindDefOf(c, scope.kind);
-  const caller = who ? { ...who.caller, subject: who.subject } : null;
-  const input: EvaluateInput = { kind, caller, lookup: null, now: Date.now() };
+  const input: EvaluateInput = {
+    kind,
+    caller: who,
+    lookup: null,
+    now: Date.now(),
+  };
   if (!who) return input;
 
   const reach = c.reachTargets.has(scope.kind);
@@ -173,7 +181,7 @@ export async function decide(
   ctx: RunQueryCtx,
   component: ComponentApi,
   c: Compiled,
-  who: Resolved | null,
+  who: Caller | null,
   scope: ScopeRef,
   check: unknown,
   opts?: { freshWithin?: number },
@@ -191,7 +199,7 @@ export async function requireCheck(
   ctx: RunQueryCtx,
   component: ComponentApi,
   c: Compiled,
-  who: Resolved | null,
+  who: Caller | null,
   scope: ScopeRef,
   check: unknown,
   opts?: { freshWithin?: number },
@@ -207,7 +215,7 @@ export async function requireCheck(
   // Generic on purpose: never says whether the issuer, role or scope was wrong.
   if (!decision.allowed) throw accessError("FORBIDDEN", "Not allowed");
   return {
-    caller: who?.caller ?? null,
+    caller: who,
     subject: who?.subject ?? null,
     role: decision.role,
     isOwner: decision.isOwner,
@@ -221,7 +229,7 @@ export async function standing(
   ctx: RunQueryCtx,
   component: ComponentApi,
   c: Compiled,
-  who: Resolved | null,
+  who: Caller | null,
   scope: ScopeRef,
 ): Promise<Permissions | null> {
   const input = await gather(ctx, component, c, scope, who);
