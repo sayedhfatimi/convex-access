@@ -35,8 +35,12 @@ export const get = query({
       .first();
     const rows = await ctx.db
       .query("grants")
-      .withIndex("by_scope_subject", (q) =>
-        q.eq("kind", kind).eq("scopeId", scopeId).eq("subject", subject),
+      .withIndex("by_scope_subject_open", (q) =>
+        q
+          .eq("kind", kind)
+          .eq("scopeId", scopeId)
+          .eq("subject", subject)
+          .eq("closedAt", undefined),
       )
       .collect();
     return {
@@ -47,14 +51,12 @@ export const get = query({
             suspended: member.suspendedAt !== undefined,
           }
         : null,
-      grants: rows
-        .filter((g) => g.closedAt === undefined)
-        .map((g) => ({
-          grantId: g._id,
-          role: g.role,
-          grantKind: g.grantKind,
-          expiresAt: g.expiresAt,
-        })),
+      grants: rows.map((g) => ({
+        grantId: g._id,
+        role: g.role,
+        grantKind: g.grantKind,
+        expiresAt: g.expiresAt,
+      })),
     };
   },
 });

@@ -8,7 +8,9 @@
  * @module
  */
 
+import type * as grants from "../grants.js";
 import type * as lib_audit from "../lib/audit.js";
+import type * as lib_grants from "../lib/grants.js";
 import type * as lib_scope from "../lib/scope.js";
 import type * as lookup from "../lookup.js";
 import type * as members from "../members.js";
@@ -22,7 +24,9 @@ import type {
 import { anyApi, componentsGeneric } from "convex/server";
 
 const fullApi: ApiFromModules<{
+  grants: typeof grants;
   "lib/audit": typeof lib_audit;
+  "lib/grants": typeof lib_grants;
   "lib/scope": typeof lib_scope;
   lookup: typeof lookup;
   members: typeof members;
