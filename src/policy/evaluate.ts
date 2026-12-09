@@ -12,8 +12,18 @@ export type Decision = {
   via: "membership" | "grant" | "baseline" | "reach" | null;
   /** Set when `via` is `"grant"`. */
   grantId?: string;
-  /** Every pattern the caller holds in this scope, across all sources. */
+  /**
+   * Every permission the caller holds in this scope, across all sources, as
+   * concrete names from the kind's vocabulary (wildcards expanded, owner-only
+   * names withheld from non-owners). Empty on a denial.
+   */
   patterns: string[];
+  /**
+   * The best rank among every source held, whichever source answered the
+   * check: the owner `Infinity`, reach just above the top role, otherwise the
+   * highest held role. `-Infinity` on a denial. For the assignment ceiling.
+   */
+  rank: number;
 };
 
 export type EvaluateInput = {
@@ -50,7 +60,8 @@ type Source = {
   role: string;
   rank: number;
   isOwner: boolean;
-  patterns: readonly string[];
+  /** Concrete permission names this source grants. */
+  permissions: readonly string[];
   grantId?: string;
 };
 
@@ -60,8 +71,25 @@ const DENIED: Decision = {
   isOwner: false,
   via: null,
   patterns: [],
+  rank: Number.NEGATIVE_INFINITY,
 };
 const denied = (): Decision => ({ ...DENIED, patterns: [] });
+
+/**
+ * The kind's permissions a source holds. Names in `ownerCan` are owner-only:
+ * the owner flag grants them, and no pattern (not even `"*"`) of a
+ * non-owner source does.
+ */
+function granted(
+  kind: ScopeKindDef,
+  patterns: readonly string[],
+  isOwner: boolean,
+): string[] {
+  const ownerOnly = kind.owner?.ownerCan ?? [];
+  return kind.permissions.filter((p) =>
+    ownerOnly.includes(p) ? isOwner : allows(patterns, p),
+  );
+}
 
 /** An own-property role lookup, so `"toString"` is never a role. */
 function roleOf(kind: ScopeKindDef, name: string): RoleDef | undefined {
@@ -105,10 +133,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
           ? Number.POSITIVE_INFINITY
           : (role?.rank ?? Number.NEGATIVE_INFINITY),
         isOwner,
-        patterns: [
-          ...(role?.can ?? []),
-          ...(isOwner ? (kind.owner?.ownerCan ?? []) : []),
-        ],
+        permissions: granted(kind, role?.can ?? [], isOwner),
       });
     }
   }
@@ -128,7 +153,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
         role: grant.role,
         rank: role.rank,
         isOwner: false,
-        patterns: role.can,
+        permissions: granted(kind, role.can, false),
         grantId: grant.grantId,
       });
     }
@@ -147,7 +172,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
       role: baseline,
       rank: baselineRole.rank,
       isOwner: false,
-      patterns: baselineRole.can,
+      permissions: granted(kind, baselineRole.can, false),
     });
   }
 
@@ -159,17 +184,18 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
       reach && Object.hasOwn(reach, platform.targetKind)
         ? reach[platform.targetKind]
         : undefined;
-    // Exact names only, and only names the target kind declares.
-    const patterns = (list ?? []).filter(
-      (p) => p !== "*" && !p.endsWith(".*") && kind.permissions.includes(p),
+    // Exact names only, never owner-only, and only names the kind declares.
+    const exact = (list ?? []).filter((p) => p !== "*" && !p.endsWith(".*"));
+    const permissions = granted(kind, exact, false).filter((p) =>
+      exact.includes(p),
     );
-    if (patterns.length > 0 && accepts(platform.kindDef.issuers)) {
+    if (permissions.length > 0 && accepts(platform.kindDef.issuers)) {
       out.push({
         via: "reach",
         role: staff.role,
         rank: topRank(kind) + REACH_OFFSET,
         isOwner: false,
-        patterns,
+        permissions,
       });
     }
   }
@@ -178,7 +204,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
 }
 
 function decide(winner: Source, held: Source[]): Decision {
-  const patterns = [...new Set(held.flatMap((s) => s.patterns))];
+  const patterns = [...new Set(held.flatMap((s) => s.permissions))];
   return {
     allowed: true,
     role: winner.role,
@@ -186,6 +212,7 @@ function decide(winner: Source, held: Source[]): Decision {
     via: winner.via,
     ...(winner.via === "grant" ? { grantId: winner.grantId } : {}),
     patterns,
+    rank: Math.max(...held.map((s) => s.rank)),
   };
 }
 
@@ -193,7 +220,8 @@ function decide(winner: Source, held: Source[]): Decision {
  * Decides one check in memory. Pure: everything it needs is passed in.
  *
  * A permission check passes if the permission is in the kind's vocabulary and
- * some source's patterns grant it (reach: exact names only). An `atLeast`
+ * some source grants it (reach: exact names only; `ownerCan` names only
+ * through the owner flag). An `atLeast`
  * check passes if the role exists and some membership, grant or baseline
  * source ranks at or above it; the owner passes every one, reach never does.
  * The reported role and `via` come from the first
@@ -212,10 +240,7 @@ export function evaluate(
   if ("permission" in check) {
     const { permission } = check;
     if (!kind.permissions.includes(permission)) return denied();
-    passes = (s) =>
-      s.via === "reach"
-        ? s.patterns.includes(permission)
-        : allows(s.patterns, permission);
+    passes = (s) => s.permissions.includes(permission);
   } else {
     const target = roleOf(kind, check.atLeast);
     if (!target) return denied();
@@ -253,21 +278,13 @@ export function holdings(
 }
 
 /**
- * The actor's rank for the assignment ceiling: the owner outranks every role
- * (`Infinity`); reach ranks just below the owner, half a rank above the
+ * The actor's rank for the assignment ceiling: `decision.rank`, the best rank
+ * among every source held (the owner `Infinity`; reach half a rank above the
  * kind's top role, so it can assign any role but never touch an owner;
- * otherwise the rank of the decision's role. A denial ranks `-Infinity`.
+ * otherwise the highest held role). A denial ranks `-Infinity`.
  */
-export function effectiveRank(
-  kindDef: ScopeKindDef,
-  decision: Decision,
-): number {
-  if (!decision.allowed) return Number.NEGATIVE_INFINITY;
-  if (decision.isOwner) return Number.POSITIVE_INFINITY;
-  if (decision.via === "reach") return topRank(kindDef) + REACH_OFFSET;
-  const role =
-    decision.role === null ? undefined : roleOf(kindDef, decision.role);
-  return role ? role.rank : Number.NEGATIVE_INFINITY;
+export function effectiveRank(decision: Decision): number {
+  return decision.allowed ? decision.rank : Number.NEGATIVE_INFINITY;
 }
 
 /**

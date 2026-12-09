@@ -150,6 +150,7 @@ const DENIED: Decision = {
   isOwner: false,
   via: null,
   patterns: [],
+  rank: Number.NEGATIVE_INFINITY,
 };
 
 describe("evaluate", () => {
@@ -239,6 +240,7 @@ describe("evaluate", () => {
       isOwner: false,
       via: "membership",
       patterns: ["bots.read"],
+      rank: 1,
     });
     expect(
       allowed(
@@ -270,6 +272,7 @@ describe("evaluate", () => {
       isOwner: true,
       via: "membership",
       patterns: ["bots.read", "org.delete"],
+      rank: Number.POSITIVE_INFINITY,
     });
     expect(allowed(inOrg(customer(), owner, { atLeast: "admin" }))).toBe(true);
     expect(allowed(inOrg(customer(), owner, { atLeast: "viewer" }))).toBe(true);
@@ -337,6 +340,7 @@ describe("evaluate", () => {
       via: "grant",
       grantId: "grant_9",
       patterns: ["bots.read"],
+      rank: 1,
     });
     expect(
       allowed(
@@ -422,6 +426,7 @@ describe("evaluate", () => {
       isOwner: false,
       via: "baseline",
       patterns: ["app.use", "app.browse"],
+      rank: 2,
     });
     expect(allowed(inApp(customer(), "app.admin"))).toBe(false);
     expect(inApp(staff(), "app.use")).toEqual(DENIED);
@@ -445,6 +450,7 @@ describe("evaluate", () => {
       isOwner: false,
       via: "baseline",
       patterns: ["app.browse"],
+      rank: 1,
     });
     expect(
       allowed(
@@ -472,6 +478,7 @@ describe("evaluate", () => {
       isOwner: false,
       via: "reach",
       patterns: ["members.manage", "members.read"],
+      rank: 4.5,
     });
     expect(
       allowed(viaReach(staff(), "ops", { permission: "members.read" })),
@@ -569,7 +576,8 @@ describe("evaluate", () => {
       role: "risk_manager",
       isOwner: false,
       via: "membership",
-      patterns: ["risk.read", "bots.read"],
+      patterns: ["bots.read", "risk.read"],
+      rank: 2,
     });
     expect(allowed(inOrg(customer(), risk, { atLeast: "viewer" }))).toBe(true);
     expect(allowed(inOrg(customer(), risk, { atLeast: "admin" }))).toBe(false);
@@ -591,13 +599,17 @@ describe("evaluate", () => {
       isOwner: false,
       via: "grant",
       grantId: "g2",
+      // Concrete permission names, in source order then vocabulary order.
       patterns: [
         "bots.read",
-        "members.*",
+        "members.manage",
+        "members.read",
+        "members.invite",
         "grants.open",
-        "bots.*",
+        "bots.write",
         "risk.read",
       ],
+      rank: 4,
     });
     // When both allow, membership wins the report.
     expect(inOrg(customer(), both, { atLeast: "viewer" })).toMatchObject({
@@ -605,6 +617,131 @@ describe("evaluate", () => {
       role: "viewer",
       via: "membership",
     });
+  });
+
+  it("decision carries the best held rank, whichever source answered", () => {
+    const both: Lookup = {
+      membership: { role: "viewer", isOwner: false, suspended: false },
+      grants: [
+        {
+          grantId: "g3",
+          role: "admin",
+          grantKind: "breakglass",
+          expiresAt: NOW + 1,
+        },
+        // Expired and wrong-issuer grants don't raise the rank.
+        {
+          grantId: "old",
+          role: "admin",
+          grantKind: "breakglass",
+          expiresAt: NOW,
+        },
+      ],
+    };
+    const d = inOrg(customer(), both, { permission: "bots.read" });
+    expect(d).toMatchObject({ role: "viewer", via: "membership", rank: 4 });
+    if (d === "reverify") throw new Error("unexpected reverify");
+    expect(effectiveRank(d)).toBe(4);
+    expect(canAssign(org, effectiveRank(d), "admin")).toBe(true);
+
+    const expiredOnly: Lookup = {
+      ...both,
+      grants: [{ ...(both.grants[1] as Lookup["grants"][number]) }],
+    };
+    expect(
+      inOrg(customer(), expiredOnly, { permission: "bots.read" }),
+    ).toMatchObject({ rank: 1 });
+    const staffGrant = grant("admin", "support", NOW + 1);
+    expect(
+      inOrg(
+        customer(),
+        { ...staffGrant, membership: both.membership },
+        { permission: "bots.read" },
+        { grantIssuers: { support: ["https://staff"] } },
+      ),
+    ).toMatchObject({ rank: 1 });
+  });
+
+  it("ownerCan stays owner-only", () => {
+    const star: ScopeKindDef = {
+      ...org,
+      roles: { ...org.roles, root: { rank: 5, can: ["*"] } },
+    };
+    const inStar = (lookup: Lookup, permission: string) =>
+      evaluate(
+        { kind: star, caller: customer(), lookup, now: NOW },
+        { permission },
+      );
+    // A "*" role is denied org.delete; the owner flag grants it.
+    expect(inStar(member("root"), "org.delete")).toEqual(DENIED);
+    expect(allowed(inStar(member("root"), "bots.write"))).toBe(true);
+    expect(
+      allowed(inStar(member("viewer", { isOwner: true }), "org.delete")),
+    ).toBe(true);
+    expect(
+      allowed(inStar(member("root", { isOwner: true }), "org.delete")),
+    ).toBe(true);
+    // Nor through a grant.
+    expect(inStar(grant("root", "breakglass", NOW + 1), "org.delete")).toEqual(
+      DENIED,
+    );
+    // A "res.*" pattern doesn't leak an ownerCan name.
+    const scoped: ScopeKindDef = {
+      ...org,
+      permissions: [...org.permissions, "org.rename"],
+      roles: { ...org.roles, steward: { rank: 3, can: ["org.*"] } },
+    };
+    const steward = {
+      kind: scoped,
+      caller: customer(),
+      lookup: member("steward"),
+      now: NOW,
+    };
+    expect(allowed(evaluate(steward, { permission: "org.rename" }))).toBe(true);
+    expect(evaluate(steward, { permission: "org.delete" })).toEqual(DENIED);
+    expect(holdings(steward).patterns).toEqual(["org.rename"]);
+    expect(
+      holdings({ ...steward, kind: star, lookup: member("root") }).patterns,
+    ).not.toContain("org.delete");
+    // Nor a baseline role.
+    const open: ScopeKindDef = { ...star, signedIn: "root" };
+    expect(
+      evaluate(
+        { kind: open, caller: customer(), lookup: null, now: NOW },
+        { permission: "org.delete" },
+      ),
+    ).toEqual(DENIED);
+    // Nor reach, even from an unvalidated policy that lists it.
+    const loose: ScopeKindDef = {
+      ...platform,
+      roles: {
+        ...platform.roles,
+        ops: {
+          rank: 3,
+          can: [],
+          reach: { org: ["org.delete", "members.read"] },
+        },
+      },
+    };
+    const reachInput = {
+      kind: org,
+      caller: staff(),
+      lookup: null,
+      now: NOW,
+      platform: { kindDef: loose, lookup: member("ops"), targetKind: "org" },
+    };
+    expect(evaluate(reachInput, { permission: "org.delete" })).toEqual(DENIED);
+    expect(holdings(reachInput).patterns).toEqual(["members.read"]);
+    // atLeast is unaffected.
+    expect(allowed(inStar(member("root"), "members.manage"))).toBe(true);
+    expect(
+      allowed(
+        evaluate(
+          { kind: star, caller: customer(), lookup: member("root"), now: NOW },
+          { atLeast: "admin" },
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('freshWithin: fresh passes, stale and missing verifiedAt return "reverify"', () => {
@@ -662,7 +799,8 @@ describe("holdings", () => {
       role: "viewer",
       isOwner: true,
       via: "membership",
-      patterns: ["bots.read", "org.delete", "bots.*"],
+      patterns: ["bots.read", "org.delete", "bots.write"],
+      rank: Number.POSITIVE_INFINITY,
     });
     expect(holdings({ kind: org, caller: staff(), lookup, now: NOW })).toEqual(
       DENIED,
@@ -715,15 +853,15 @@ describe("canAssign", () => {
     expect(canAssign(org, 4, "constructor")).toBe(false);
 
     const owner = decide(member("viewer", { isOwner: true }));
-    expect(effectiveRank(org, owner)).toBe(Number.POSITIVE_INFINITY);
-    expect(effectiveRank(org, decide(member("admin")))).toBe(4);
-    expect(effectiveRank(org, DENIED)).toBe(Number.NEGATIVE_INFINITY);
+    expect(effectiveRank(owner)).toBe(Number.POSITIVE_INFINITY);
+    expect(effectiveRank(decide(member("admin")))).toBe(4);
+    expect(effectiveRank(DENIED)).toBe(Number.NEGATIVE_INFINITY);
   });
 
   it("reach rank can assign admin but effectiveRank stays below Infinity", () => {
     const reach = viaReach(staff(), "ops", { permission: "members.manage" });
     if (reach === "reverify") throw new Error("unexpected reverify");
-    const rank = effectiveRank(org, reach);
+    const rank = effectiveRank(reach);
     expect(rank).toBe(4.5);
     expect(rank).toBeLessThan(Number.POSITIVE_INFINITY);
     const strict: ScopeKindDef = { ...org, ceiling: "strict" };
