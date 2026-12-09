@@ -84,7 +84,7 @@ export const eraseSubject = internalMutation({
 });
 ```
 
-An email invitation's target is an address, not a subject, so `redactSubject` can't find the invitations addressed to someone who never accepted them. Erase the address with `redactEmail`: it deletes every invitation addressed to it, pending, revoked, expired or accepted, and replaces the address with a pseudonym in those invitations' audit entries. It writes a `subject.redacted` entry with `{ email: true }` in its metadata, never the address, and works in batches the same way:
+An email invitation's target is an address, not a subject, so `redactSubject` can't find the invitations addressed to someone who never accepted them. Erase the address with `redactEmail`: it deletes every invitation addressed to it, pending, revoked, expired or accepted, and replaces the address with a pseudonym in those invitations' audit entries. It matches the address trimmed and lowercased, the way email-bound invitations store their target, so it finds email-bound invitations. A bearer or hook invitation's target is an opaque string stored as you gave it; `redactEmail` finds one only if that string equals the normalised address. It writes a `subject.redacted` entry with `{ email: true }` in its metadata, never the address, and works in batches the same way:
 
 ```ts
 /** Erase an email address: invitations to it, and the address in their entries. */

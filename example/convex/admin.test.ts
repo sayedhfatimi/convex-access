@@ -156,7 +156,7 @@ describe("actor-checked changes", () => {
     const tess = customer("tess");
     // A non-owned kind: the creator becomes a member with the given role,
     // in one change with one audit entry.
-    await tess.mutation(api.orgs.createTeam, { teamId: "t1" });
+    await tess.mutation(internal.orgs.createTeam, { teamId: "t1" });
     expect(await member("team", "t1", "tess")).toMatchObject({
       role: "lead",
       isOwner: false,
@@ -395,21 +395,25 @@ describe("actor-checked changes", () => {
 
   test("createScope makes the caller the owner, issuer-locked; singletons are system-only", async () => {
     const { member, customer, staff } = setup();
-    await customer("alice").mutation(api.orgs.create, { orgId: "acme" });
+    await customer("alice").mutation(internal.orgs.create, { orgId: "acme" });
     expect(await member("org", "acme", "alice")).toMatchObject({
       role: "admin",
       isOwner: true,
     });
     expect(
       await codeOf(
-        customer("bob").mutation(api.orgs.create, { orgId: "acme" }),
+        customer("bob").mutation(internal.orgs.create, { orgId: "acme" }),
       ),
     ).toBe("CONFLICT");
     expect(
-      await codeOf(staff("sam").mutation(api.orgs.create, { orgId: "beta" })),
+      await codeOf(
+        staff("sam").mutation(internal.orgs.create, { orgId: "beta" }),
+      ),
     ).toBe("FORBIDDEN");
     expect(
-      await codeOf(setup().t.mutation(api.orgs.create, { orgId: "gamma" })),
+      await codeOf(
+        setup().t.mutation(internal.orgs.create, { orgId: "gamma" }),
+      ),
     ).toBe("UNAUTHENTICATED");
     expect(
       await codeOf(

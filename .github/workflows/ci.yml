@@ -16,6 +16,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      # `bun run check` ends with `smoke:esm`, which loads dist with Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: bun install --frozen-lockfile
       # `bun run build:codegen` is not run here: `convex codegen` needs a
       # Convex deployment, which CI does not have. The generated files

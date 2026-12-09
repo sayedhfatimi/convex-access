@@ -29,8 +29,12 @@ const vBind = v.union(
 const org = (orgId: string) => access.scope("org", orgId);
 const TEN_MINUTES = 10 * 60_000;
 
-/** Create an org; the caller becomes its owner, as admin. */
-export const create = mutation({
+/**
+ * Create an org; the caller becomes its owner, as admin. Internal: a test
+ * fixture that takes the scope id from args, which a public function must
+ * never do (see `readmeExamples.createOrg`, which mints it).
+ */
+export const create = internalMutation({
   args: { orgId: v.string() },
   handler: async (ctx, { orgId }) =>
     await access.createScope(ctx, org(orgId), { ownerRole: "admin" }),
@@ -206,8 +210,8 @@ export const mine = query({
   handler: async (ctx) => await access.myScopes(ctx, "org"),
 });
 
-/** Create a team (no owner): the caller joins as its lead. */
-export const createTeam = mutation({
+/** Create a team (no owner): the caller joins as its lead. Internal, like `create`. */
+export const createTeam = internalMutation({
   args: { teamId: v.string() },
   handler: async (ctx, { teamId }) =>
     await access.createScope(ctx, access.scope("team", teamId), {
