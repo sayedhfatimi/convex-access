@@ -525,7 +525,7 @@ Erase an email address. It deletes every invitation addressed to it, in any stat
 **Parameters:**
 
 - `ctx` (`MutationCtx | ActionCtx`), required.
-- `email` (`string`), required. Matched trimmed and lowercased, as email invitations store their target.
+- `email` (`string`), required. Matched trimmed and lowercased, as email-bound invitations store their target. Bearer and hook targets are opaque strings stored as given, matched only if equal to the normalised address.
 - `opts` ([`SystemOptions`](#systemoptions)), optional.
 
 **Returns:** `Promise<{ more: boolean }>`. While `more` is `true`, call again in a new mutation.
