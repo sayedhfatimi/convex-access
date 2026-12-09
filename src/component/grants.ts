@@ -3,7 +3,7 @@ import { accessError } from "../shared/errors.js";
 import { vActor, vGrantVisibility } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import { internalMutation, mutation, query } from "./_generated/server.js";
-import { writeAudit } from "./lib/audit.js";
+import { actingGrant, writeAudit } from "./lib/audit.js";
 import { closeGrant, openGrant } from "./lib/grants.js";
 import { requireScope } from "./lib/scope.js";
 
@@ -65,9 +65,15 @@ export const open = mutation({
     expiresAt: v.number(),
     actor: vActor,
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.id("grants"),
-  handler: async (ctx, args) => await openGrant(ctx, args),
+  handler: async (ctx, { actingGrantId, ...args }) =>
+    await openGrant(ctx, {
+      ...args,
+      acting: await actingGrant(ctx, actingGrantId),
+    }),
 });
 
 export const close = mutation({
@@ -76,12 +82,22 @@ export const close = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.null(),
-  handler: async (ctx, { grantId, actor, reason, metadata }) => {
+  handler: async (ctx, { grantId, actor, reason, metadata, actingGrantId }) => {
     const grant = await ctx.db.get(grantId);
     if (!grant) throw accessError("NOT_FOUND", "Grant does not exist");
-    await closeGrant(ctx, grant, actor, "revoked", reason, metadata);
+    await closeGrant(
+      ctx,
+      grant,
+      actor,
+      "revoked",
+      reason,
+      metadata,
+      await actingGrant(ctx, actingGrantId),
+    );
     return null;
   },
 });

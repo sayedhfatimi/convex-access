@@ -2,10 +2,10 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { accessError } from "../shared/errors.js";
 import { vActor } from "../shared/validators.js";
-import type { Doc } from "./_generated/dataModel.js";
+import type { Doc, Id } from "./_generated/dataModel.js";
 import type { MutationCtx, QueryCtx } from "./_generated/server.js";
 import { mutation, query } from "./_generated/server.js";
-import { withAppMetadata, writeAudit } from "./lib/audit.js";
+import { actingGrant, withAppMetadata, writeAudit } from "./lib/audit.js";
 import { changeMemberRole, findMember, insertMember } from "./lib/members.js";
 import { requireScope } from "./lib/scope.js";
 
@@ -65,6 +65,7 @@ async function removeMember(
     actor: Doc<"audit">["actor"];
     reason?: string;
     metadata?: unknown;
+    actingGrantId?: Id<"grants">;
   },
   action: "member.revoked" | "member.left",
   what: string,
@@ -73,16 +74,20 @@ async function removeMember(
   const member = await requireMember(ctx, kind, scopeId, subject);
   refuseOwner(member, what);
   await ctx.db.delete(member._id);
-  await writeAudit(ctx, {
-    actor,
-    action,
-    kind,
-    scopeId,
-    subject,
-    role: member.role,
-    reason,
-    metadata: withAppMetadata(undefined, metadata),
-  });
+  await writeAudit(
+    ctx,
+    {
+      actor,
+      action,
+      kind,
+      scopeId,
+      subject,
+      role: member.role,
+      reason,
+      metadata: withAppMetadata(undefined, metadata),
+    },
+    await actingGrant(ctx, args.actingGrantId),
+  );
   return null;
 }
 
@@ -150,6 +155,8 @@ export const assign = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.union(
     v.literal("assigned"),
@@ -160,12 +167,16 @@ export const assign = mutation({
     const { kind, scopeId, subject, role } = args;
     await requireScope(ctx, kind, scopeId);
     const existing = await findMember(ctx, kind, scopeId, subject);
+    const target = {
+      ...args,
+      acting: await actingGrant(ctx, args.actingGrantId),
+    };
     if (!existing) {
-      await insertMember(ctx, args);
+      await insertMember(ctx, target);
       return "assigned" as const;
     }
     if (existing.role === role) return "unchanged" as const;
-    await changeMemberRole(ctx, existing, args);
+    await changeMemberRole(ctx, existing, target);
     return "changed" as const;
   },
 });
@@ -178,6 +189,8 @@ export const revoke = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.null(),
   handler: async (ctx, args) =>
@@ -215,24 +228,33 @@ export const suspend = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, subject, actor, reason, metadata }) => {
+  handler: async (
+    ctx,
+    { kind, scopeId, subject, actor, reason, metadata, actingGrantId },
+  ) => {
     const member = await requireMember(ctx, kind, scopeId, subject);
     refuseOwner(member, "suspended");
     if (member.suspendedAt !== undefined) return null;
     const now = Date.now();
     await ctx.db.patch(member._id, { suspendedAt: now, updatedAt: now });
-    await writeAudit(ctx, {
-      actor,
-      action: "member.suspended",
-      kind,
-      scopeId,
-      subject,
-      role: member.role,
-      reason,
-      metadata: withAppMetadata(undefined, metadata),
-    });
+    await writeAudit(
+      ctx,
+      {
+        actor,
+        action: "member.suspended",
+        kind,
+        scopeId,
+        subject,
+        role: member.role,
+        reason,
+        metadata: withAppMetadata(undefined, metadata),
+      },
+      await actingGrant(ctx, actingGrantId),
+    );
     return null;
   },
 });
@@ -245,25 +267,34 @@ export const resume = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, subject, actor, reason, metadata }) => {
+  handler: async (
+    ctx,
+    { kind, scopeId, subject, actor, reason, metadata, actingGrantId },
+  ) => {
     const member = await requireMember(ctx, kind, scopeId, subject);
     if (member.suspendedAt === undefined) return null;
     await ctx.db.patch(member._id, {
       suspendedAt: undefined,
       updatedAt: Date.now(),
     });
-    await writeAudit(ctx, {
-      actor,
-      action: "member.resumed",
-      kind,
-      scopeId,
-      subject,
-      role: member.role,
-      reason,
-      metadata: withAppMetadata(undefined, metadata),
-    });
+    await writeAudit(
+      ctx,
+      {
+        actor,
+        action: "member.resumed",
+        kind,
+        scopeId,
+        subject,
+        role: member.role,
+        reason,
+        metadata: withAppMetadata(undefined, metadata),
+      },
+      await actingGrant(ctx, actingGrantId),
+    );
     return null;
   },
 });

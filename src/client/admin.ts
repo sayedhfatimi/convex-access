@@ -449,6 +449,12 @@ type Acting = {
   actor: Actor;
   /** Server-side only: never returned. */
   rank: number;
+  /**
+   * The grant the caller acts through (`via: "grant"`), sent to the component
+   * so the change's entries are stamped with it and the owner view hides
+   * them as it hides the grant.
+   */
+  acting: { actingGrantId?: string };
 };
 
 function adminPermission(
@@ -505,6 +511,10 @@ async function acting(
     kindDef,
     actor: actorFor(who, decision),
     rank: effectiveRank(decision),
+    acting:
+      decision.via === "grant" && decision.grantId !== undefined
+        ? { actingGrantId: decision.grantId }
+        : {},
   };
 }
 
@@ -639,6 +649,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         subject,
         role,
         actor: a.actor,
+        ...a.acting,
         ...defined({ reason: opts?.reason, metadata: opts?.metadata }),
       });
     },
@@ -650,6 +661,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         ...ref(a.scope),
         subject,
         actor: a.actor,
+        ...a.acting,
         ...defined({ reason: opts?.reason, metadata: opts?.metadata }),
       });
     },
@@ -661,6 +673,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         ...ref(a.scope),
         subject,
         actor: a.actor,
+        ...a.acting,
         ...defined({ reason: opts?.reason, metadata: opts?.metadata }),
       });
     },
@@ -672,6 +685,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         ...ref(a.scope),
         subject,
         actor: a.actor,
+        ...a.acting,
         ...defined({ reason: opts?.reason, metadata: opts?.metadata }),
       });
     },
@@ -751,6 +765,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         tokenHash,
         expiresAt,
         actor: a.actor,
+        ...a.acting,
         ...defined({
           grant,
           reason: opts.reason,
@@ -831,6 +846,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         invitationId,
         scope: ref(a.scope),
         actor: a.actor,
+        ...a.acting,
         ...defined({ reason: opts?.reason, metadata: opts?.metadata }),
       });
     },
@@ -851,6 +867,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         visibility: spec.visibility,
         expiresAt: Date.now() + spec.durationMs,
         actor: a.actor,
+        ...a.acting,
         ...defined({ metadata: opts.metadata }),
       });
     },
@@ -885,6 +902,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       return await ctx.runMutation(component.grants.close, {
         grantId,
         actor: a.actor,
+        ...a.acting,
         ...extra,
       });
     },

@@ -5,6 +5,7 @@ import { vActor, vGrantVisibility } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import { mutation, query } from "./_generated/server.js";
 import {
+  actingGrant,
   actorSubjectOf,
   hiddenFromOwner,
   withAppMetadata,
@@ -80,6 +81,8 @@ export const create = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.id("invitations"),
   handler: async (ctx, args) => {
@@ -122,25 +125,29 @@ export const create = mutation({
       expiresAt: args.expiresAt,
     });
     // The token hash is never audited.
-    await writeAudit(ctx, {
-      actor: args.actor,
-      action: "invitation.created",
-      kind: args.kind,
-      scopeId: args.scopeId,
-      role: args.role,
-      invitationId: id,
-      grantVisibility: args.grant?.visibility,
-      reason: args.reason,
-      metadata: withAppMetadata(
-        {
-          target,
-          bind: args.bind,
-          expiresAt: args.expiresAt,
-          grantKind: args.grant?.grantKind,
-        },
-        args.metadata,
-      ),
-    });
+    await writeAudit(
+      ctx,
+      {
+        actor: args.actor,
+        action: "invitation.created",
+        kind: args.kind,
+        scopeId: args.scopeId,
+        role: args.role,
+        invitationId: id,
+        grantVisibility: args.grant?.visibility,
+        reason: args.reason,
+        metadata: withAppMetadata(
+          {
+            target,
+            bind: args.bind,
+            expiresAt: args.expiresAt,
+            grantKind: args.grant?.grantKind,
+          },
+          args.metadata,
+        ),
+      },
+      await actingGrant(ctx, args.actingGrantId),
+    );
     return id;
   },
 });
@@ -307,9 +314,14 @@ export const revoke = mutation({
     scope: v.optional(v.object({ kind: v.string(), scopeId: v.string() })),
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /** The grant the actor acted through; stamped on the entry. */
+    actingGrantId: v.optional(v.id("grants")),
   },
   returns: v.null(),
-  handler: async (ctx, { invitationId, actor, scope, reason, metadata }) => {
+  handler: async (
+    ctx,
+    { invitationId, actor, scope, reason, metadata, actingGrantId },
+  ) => {
     const inv = await ctx.db.get(invitationId);
     if (
       !inv ||
@@ -321,17 +333,21 @@ export const revoke = mutation({
       throw accessError("CONFLICT", "Invitation is no longer open");
     }
     await ctx.db.patch(invitationId, { revokedAt: Date.now() });
-    await writeAudit(ctx, {
-      actor,
-      action: "invitation.revoked",
-      kind: inv.kind,
-      scopeId: inv.scopeId,
-      role: inv.role,
-      invitationId,
-      grantVisibility: inv.grant?.visibility,
-      reason,
-      metadata: withAppMetadata(undefined, metadata),
-    });
+    await writeAudit(
+      ctx,
+      {
+        actor,
+        action: "invitation.revoked",
+        kind: inv.kind,
+        scopeId: inv.scopeId,
+        role: inv.role,
+        invitationId,
+        grantVisibility: inv.grant?.visibility,
+        reason,
+        metadata: withAppMetadata(undefined, metadata),
+      },
+      await actingGrant(ctx, actingGrantId),
+    );
     return null;
   },
 });

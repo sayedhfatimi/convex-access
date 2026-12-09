@@ -1,7 +1,12 @@
 import type { Actor } from "../../shared/types.js";
 import type { Doc } from "../_generated/dataModel.js";
 import type { MutationCtx, QueryCtx } from "../_generated/server.js";
-import { actorSubjectOf, withAppMetadata, writeAudit } from "./audit.js";
+import {
+  type ActingGrant,
+  actorSubjectOf,
+  withAppMetadata,
+  writeAudit,
+} from "./audit.js";
 
 export async function findMember(
   ctx: QueryCtx,
@@ -27,6 +32,8 @@ type Target = {
   invitationId?: Doc<"audit">["invitationId"];
   /** App-supplied metadata for the audit entry. */
   metadata?: unknown;
+  /** The grant the actor acted through, stamped on the entry. */
+  acting?: ActingGrant;
 };
 
 /** Insert a non-owner membership and audit `member.assigned`. */
@@ -43,17 +50,21 @@ export async function insertMember(ctx: MutationCtx, a: Target) {
     createdAt: now,
     updatedAt: now,
   });
-  await writeAudit(ctx, {
-    actor: a.actor,
-    action: "member.assigned",
-    kind: a.kind,
-    scopeId: a.scopeId,
-    subject: a.subject,
-    role: a.role,
-    invitationId: a.invitationId,
-    reason: a.reason,
-    metadata: withAppMetadata(undefined, a.metadata),
-  });
+  await writeAudit(
+    ctx,
+    {
+      actor: a.actor,
+      action: "member.assigned",
+      kind: a.kind,
+      scopeId: a.scopeId,
+      subject: a.subject,
+      role: a.role,
+      invitationId: a.invitationId,
+      reason: a.reason,
+      metadata: withAppMetadata(undefined, a.metadata),
+    },
+    a.acting,
+  );
 }
 
 /**
@@ -71,15 +82,19 @@ export async function changeMemberRole(
     grantedBySubject: actorSubjectOf(a.actor),
     updatedAt: Date.now(),
   });
-  await writeAudit(ctx, {
-    actor: a.actor,
-    action: "member.roleChanged",
-    kind: a.kind,
-    scopeId: a.scopeId,
-    subject: a.subject,
-    role: a.role,
-    invitationId: a.invitationId,
-    reason: a.reason,
-    metadata: withAppMetadata({ from: existing.role }, a.metadata),
-  });
+  await writeAudit(
+    ctx,
+    {
+      actor: a.actor,
+      action: "member.roleChanged",
+      kind: a.kind,
+      scopeId: a.scopeId,
+      subject: a.subject,
+      role: a.role,
+      invitationId: a.invitationId,
+      reason: a.reason,
+      metadata: withAppMetadata({ from: existing.role }, a.metadata),
+    },
+    a.acting,
+  );
 }
