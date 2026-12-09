@@ -58,7 +58,8 @@ export type SystemAcceptCheck = (
  */
 export type SystemAccess<Pol extends Policy> = {
   /**
-   * Create a scope. `owner` becomes the owner of an owned kind, or the first
+   * Create a scope. `owner` becomes the owner of an owned kind (required
+   * there: an owned scope has exactly one owner from creation), or the first
    * member (with that role) of any other kind, singletons included; one
    * change, one `scope.created` entry.
    */
@@ -95,7 +96,7 @@ export type SystemAccess<Pol extends Policy> = {
     subject: string,
     opts?: SystemOptions,
   ): Promise<null>;
-  /** Move the owner flag to member `to`; also recovers a scope with no owner. */
+  /** Move the owner flag to member `to`; also recovers a legacy scope with no owner. */
   transferOwnership<K extends KindOf<Pol>>(
     ctx: SystemCtx,
     scope: ScopeRef<K>,
@@ -235,6 +236,13 @@ export function systemMethods<Pol extends Policy>(
     async createScope(ctx, given, o) {
       const { scope, kindDef } = await begin(ctx, given);
       const owner = o?.owner;
+      // An owned kind has exactly one owner from creation.
+      if (kindDef.owner && !owner) {
+        throw accessError(
+          "INVALID",
+          `Scope kind "${scope.kind}" has an owner; pass owner`,
+        );
+      }
       if (owner) {
         if (blank(owner.subject)) {
           throw accessError("INVALID", "The owner needs a subject");

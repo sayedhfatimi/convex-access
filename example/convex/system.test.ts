@@ -332,4 +332,24 @@ describe("the system path", () => {
       ),
     ).toBe("FORBIDDEN");
   });
+
+  test("the system path creates an owned scope only with its owner", async () => {
+    const { t, member } = setup();
+    const system = access.asSystem("support-console", "org for a customer");
+    expect(
+      await codeOf(
+        t.run((ctx) => system.createScope(ctx, access.scope("org", "acme"))),
+      ),
+    ).toBe("INVALID");
+    await t.run((ctx) =>
+      system.createScope(ctx, access.scope("org", "acme"), {
+        owner: { subject: "alice", role: "admin" },
+      }),
+    );
+    expect(await member("org", "acme", "alice")).toMatchObject({
+      isOwner: true,
+    });
+    // A kind with no owner may still start empty.
+    await t.run((ctx) => system.createScope(ctx, access.scope("team", "t1")));
+  });
 });
