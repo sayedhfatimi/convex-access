@@ -604,6 +604,22 @@ export const eraseSubject = internalMutation({
   },
 });
 
+/** Erase an email address: invitations to it, and the address in their entries. */
+export const eraseEmail = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }): Promise<null> => {
+    const { more } = await access
+      .asSystem("privacy", "erasure request")
+      .redactEmail(ctx, email);
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.readmeExamples.eraseEmail, {
+        email,
+      });
+    }
+    return null;
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Record-level rules
 

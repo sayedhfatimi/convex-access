@@ -352,4 +352,40 @@ describe("the system path", () => {
     // A kind with no owner may still start empty.
     await t.run((ctx) => system.createScope(ctx, access.scope("team", "t1")));
   });
+
+  test("redactEmail erases an email from invitations and their audit entries", async () => {
+    const { t, component } = setup();
+    await t.mutation(internal.staff.createOrg, {
+      orgId: "acme",
+      owner: { subject: "alice", role: "admin" },
+    });
+    await t
+      .withIdentity({ issuer: CUSTOMER, subject: "alice" })
+      .mutation(api.orgs.invite, {
+        orgId: "acme",
+        target: "Pat@Example.com",
+        role: "viewer",
+      });
+    const system = access.asSystem("privacy", "erasure request");
+    expect(
+      await t.run((ctx) => system.redactEmail(ctx, "pat@example.com")),
+    ).toEqual({ more: false });
+    const dump = JSON.stringify({
+      i: await t.query(component.invitations.list, {
+        kind: "org",
+        scopeId: "acme",
+        view: "admin",
+      }),
+      a: await t.query(component.audit.list, {
+        kind: "org",
+        scopeId: "acme",
+        view: "admin",
+        paginationOpts: page,
+      }),
+    });
+    expect(dump.toLowerCase()).not.toContain("pat@example.com");
+    expect(await codeOf(t.run((ctx) => system.redactEmail(ctx, " ")))).toBe(
+      "INVALID",
+    );
+  });
 });

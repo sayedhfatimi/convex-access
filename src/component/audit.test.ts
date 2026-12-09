@@ -741,3 +741,118 @@ describe("changes made through a grant", () => {
     expect(seen).not.toContain("member.assigned:h1");
   });
 });
+
+describe("audit.redactEmail", () => {
+  const invite = (
+    t: ReturnType<typeof make>,
+    target: string,
+    tokenHash: string,
+    over: Record<string, unknown> = {},
+  ) =>
+    t.mutation(api.invitations.create, {
+      ...org,
+      role: "editor",
+      target,
+      bind: "email",
+      tokenHash,
+      expiresAt: Date.now() + 60_000,
+      actor: user("alice"),
+      ...over,
+    });
+
+  test("deletes invitations to the email and scrubs it from their entries", async () => {
+    const t = await setup();
+    await invite(t, "Ana@Example.com", "h-ana-1");
+    const revoked = await invite(t, "ana@example.com", "h-ana-2");
+    await t.mutation(api.invitations.revoke, {
+      invitationId: revoked,
+      actor: user("alice"),
+    });
+    await invite(t, "ana@example.com", "h-ana-3");
+    await t.mutation(api.invitations.accept, {
+      tokenHash: "h-ana-3",
+      subject: "ana",
+      email: "ana@example.com",
+      emailVerified: true,
+      replaceIfBelow: [],
+      actor: user("ana"),
+    });
+    await invite(t, "ben@example.com", "h-ben");
+
+    expect(
+      await t.mutation(api.audit.redactEmail, {
+        email: " ANA@example.com ",
+        actor: sys,
+        reason: "erasure request",
+      }),
+    ).toEqual({ more: false });
+
+    const dump = await t.run(async (ctx) =>
+      JSON.stringify({
+        i: await ctx.db.query("invitations").collect(),
+        a: await ctx.db.query("audit").collect(),
+      }),
+    );
+    expect(dump.toLowerCase()).not.toContain("ana@example.com");
+    expect(dump).toContain("ben@example.com");
+    const [entry] = await auditOf(t, "subject.redacted");
+    expect(entry).toMatchObject({
+      actor: sys,
+      kind: "*",
+      scopeId: "*",
+      reason: "erasure request",
+      metadata: { email: true, more: false },
+    });
+    expect(entry?.subject?.startsWith("redacted:")).toBe(true);
+    // The membership Ana gained stays: erasing the email is not erasing her.
+    expect(
+      await t.query(api.members.get, { ...org, subject: "ana" }),
+    ).not.toBeNull();
+    // Nothing left: a further call changes nothing and writes nothing.
+    expect(
+      await t.mutation(api.audit.redactEmail, {
+        email: "ana@example.com",
+        actor: sys,
+      }),
+    ).toEqual({ more: false });
+    expect(await auditOf(t, "subject.redacted")).toHaveLength(1);
+    expect(
+      await code(
+        t.mutation(api.audit.redactEmail, { email: "  ", actor: sys }),
+      ),
+    ).toBe("INVALID");
+  });
+
+  test("works in batches of 500 invitations", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 501; i++) {
+        await ctx.db.insert("invitations", {
+          ...org,
+          role: "editor",
+          target: "ana@example.com",
+          bind: "email",
+          tokenHash: `h-bulk-${i}`,
+          createdBy: sys,
+          createdAt: 0,
+          expiresAt: 1,
+        });
+      }
+    });
+    const call = () =>
+      t.mutation(api.audit.redactEmail, {
+        email: "ana@example.com",
+        actor: sys,
+      });
+    expect(await call()).toEqual({ more: true });
+    expect(await call()).toEqual({ more: false });
+    expect(
+      await t.run((ctx) => ctx.db.query("invitations").collect()),
+    ).toHaveLength(0);
+    const entries = await auditOf(t, "subject.redacted");
+    expect(entries.map((e) => e.metadata)).toEqual([
+      { email: true, more: true },
+      { email: true, more: false },
+    ]);
+  });
+});

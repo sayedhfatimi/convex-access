@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import { normalizeEmail } from "../shared/email.js";
 import { accessError } from "../shared/errors.js";
 import { newToken } from "../shared/token.js";
 import type { Actor } from "../shared/types.js";
@@ -274,6 +275,67 @@ export const redactSubject = mutation({
         subject: pseudonym,
         reason,
         metadata: withAppMetadata({ more }, metadata),
+      });
+    }
+    return { more };
+  },
+});
+
+/**
+ * Erase an email address [D8]: deletes the invitations addressed to it
+ * (normalised, as email invitations store it) and replaces `metadata.target`
+ * on their audit entries with a pseudonym. Memberships and grants the
+ * invitations produced stay: erasing a person is `redactSubject`. Batched
+ * like `redactSubject` (500 invitations per call; call again while `more`
+ * is true). Every call that changed something writes one `subject.redacted`
+ * entry (pseudonym as subject, `{ email: true, more }` in metadata); the
+ * email itself is never written.
+ */
+export const redactEmail = mutation({
+  args: {
+    email: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
+  },
+  returns: v.object({ more: v.boolean() }),
+  handler: async (ctx, { email, actor, reason, metadata }) => {
+    const target = normalizeEmail(email);
+    if (target === "")
+      throw accessError("INVALID", "redactEmail needs an email");
+    const pseudonym = `redacted:${newToken()}`;
+    const { changed, more } = await runPhases([
+      phase(
+        (n) =>
+          ctx.db
+            .query("invitations")
+            .withIndex("by_target", (q) => q.eq("target", target))
+            .take(n),
+        async (inv) => {
+          const entries = await ctx.db
+            .query("audit")
+            .withIndex("by_invitation", (q) => q.eq("invitationId", inv._id))
+            .collect();
+          for (const e of entries) {
+            if (e.metadata && "target" in e.metadata) {
+              await ctx.db.patch(e._id, {
+                metadata: { ...e.metadata, target: pseudonym },
+              });
+            }
+          }
+          await ctx.db.delete(inv._id);
+        },
+      ),
+    ]);
+    if (changed > 0) {
+      await writeAudit(ctx, {
+        actor,
+        action: "subject.redacted",
+        kind: "*",
+        scopeId: "*",
+        subject: pseudonym,
+        reason,
+        metadata: withAppMetadata({ email: true, more }, metadata),
       });
     }
     return { more };

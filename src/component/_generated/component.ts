@@ -67,6 +67,26 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         { deleted: number; more: boolean },
         Name
       >;
+      redactEmail: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          email: string;
+          metadata?: any;
+          reason?: string;
+        },
+        { more: boolean },
+        Name
+      >;
       redactSubject: FunctionReference<
         "mutation",
         "internal",

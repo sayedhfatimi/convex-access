@@ -121,7 +121,7 @@ export const finishDelete = internalMutation({
 
 ## Batches
 
-`deleteScope`, `redactSubject` and `purgeAudit` work in batches and return `more`. While `more` is `true`, schedule another call in a new mutation, as `finishDelete` does. Never loop inside one mutation.
+`deleteScope`, `redactSubject`, `redactEmail` and `purgeAudit` work in batches and return `more`. While `more` is `true`, schedule another call in a new mutation, as `finishDelete` does. Never loop inside one mutation.
 
 ## Next steps
 

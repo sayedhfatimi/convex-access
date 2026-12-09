@@ -60,6 +60,7 @@ Each method of `Access` takes a Convex `ctx` as its first argument, except `scop
 | `SystemAccess.closeGrant`          | mutation or action        |
 | `SystemAccess.deleteScope`         | mutation or action        |
 | `SystemAccess.redactSubject`       | mutation or action        |
+| `SystemAccess.redactEmail`         | mutation or action        |
 | `SystemAccess.purgeAudit`          | mutation or action        |
 | `SystemAccess.listGrants`          | query, mutation or action |
 | `SystemAccess.listAudit`           | query, mutation or action |

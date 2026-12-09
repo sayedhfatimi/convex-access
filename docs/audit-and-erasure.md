@@ -84,11 +84,33 @@ export const eraseSubject = internalMutation({
 });
 ```
 
-What it does not do:
+An email invitation's target is an address, not a subject, so `redactSubject` can't find the invitations addressed to someone who never accepted them. Erase the address with `redactEmail`: it deletes every invitation addressed to it, pending, revoked, expired or accepted, and replaces the address with a pseudonym in those invitations' audit entries. It writes a `subject.redacted` entry with `{ email: true }` in its metadata, never the address, and works in batches the same way:
 
-- **It does not scrub your text.** `reason` and `metadata` are stored as you gave them. Never put a subject id, an email or other personal data in them.
-- **It does not revoke pending invitations addressed to them.** An email invitation's target is an address, not a subject; revoke those yourself.
-- **It does not touch your own tables.** Erase your users table and your own log yourself.
+```ts
+/** Erase an email address: invitations to it, and the address in their entries. */
+export const eraseEmail = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }): Promise<null> => {
+    const { more } = await access
+      .asSystem("privacy", "erasure request")
+      .redactEmail(ctx, email);
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.readmeExamples.eraseEmail, {
+        email,
+      });
+    }
+    return null;
+  },
+});
+```
+
+`redactEmail` leaves the memberships and grants those invitations produced: erasing an address is not erasing a person.
+
+What neither does:
+
+- **Scrub your text.** `reason` and `metadata` are stored as you gave them. Never put a subject id, an email or other personal data in them.
+- **Reach invitations already deleted.** `deleteScope` deletes a scope's invitations and keeps their audit entries, which still hold the address; erase an address before deleting the scope if you need it gone from those entries.
+- **Touch your own tables.** Erase your users table and your own log yourself.
 
 Whether and when to erase is your legal question; the component gives you the means.
 
