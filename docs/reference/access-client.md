@@ -127,7 +127,7 @@ export type AccessPolicy<
 
 The policy type `defineAccess` infers: each part is its own type parameter. `grants` is `Record<never, never>` and `reachFrom` is `never` when the policy leaves them out. Use `typeof access.policy` rather than writing it.
 
-**See also:** [`Policy`](policy.md#policy).
+**See also:** [`Policy`](policy.md#policy-1).
 
 ## `component`
 
@@ -164,7 +164,7 @@ A scope reference for checks and changes. It needs no `ctx`.
 **Parameters:**
 
 - `kind` (`K`), required. A scope kind of the policy.
-- `id` (`string`), required for a kind that is not a singleton. For a singleton kind it is optional and must be `"default"` if given.
+- `id` (`string`), optional. Required for a kind that is not a singleton; for a singleton kind it must be `"default"` if given.
 
 **Returns:** a [`ScopeRef`](#scoperef), `{ kind, id }`.
 

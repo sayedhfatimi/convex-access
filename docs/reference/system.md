@@ -201,7 +201,7 @@ Create a scope, singletons included, optionally with its first member.
 - `ctx` (`MutationCtx | ActionCtx`), required.
 - `scope` ([`ScopeRef<K>`](access-client.md#scoperef)), required.
 - `opts` (object), optional:
-  - `owner` (object), required for an owned kind, optional otherwise. The first member: the owner of an owned kind, or a member with this role otherwise.
+  - `owner` (object), optional. Required for an owned kind. The first member: the owner of an owned kind, or a member with this role otherwise.
     - `subject` (`string`), required.
     - `role` (`RoleOf<Pol, K>`), required.
   - `metadata` (`unknown`), optional. Stored on the audit entry under `metadata.app`.

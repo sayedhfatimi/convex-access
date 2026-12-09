@@ -470,15 +470,26 @@ function resolveLink(from: string, target: string): string {
   return parts.join("/");
 }
 
-/** Every heading's slug in a page, outside code fences; a repeated heading gets `-1`, `-2` ... as on GitHub. */
+/**
+ * The slugs a link may target in a page, outside code fences; a repeated heading gets `-1`, `-2` ...
+ * as on GitHub. The page's `# title` counts towards those suffixes but is not a target: a link to it
+ * lands at the top of the page, never on an entry (`policy.md#policy` would miss the `Policy` entry,
+ * whose slug is `policy-1`), and the docs site gives the title no id at all.
+ */
 function headingSlugs(markdown: string): Set<string> {
   const slugs = new Set<string>();
   const seen = new Map<string, number>();
   const prose = markdown.replace(/^```[\s\S]*?^```$/gm, "");
-  for (const m of prose.matchAll(/^#{1,6} +(.+?) *#*$/gm)) {
-    const base = slug(m[1] as string);
+  let title = true;
+  for (const m of prose.matchAll(/^(#{1,6}) +(.+?) *#*$/gm)) {
+    const base = slug(m[2] as string);
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
+    if (title && m[1] === "#") {
+      title = false;
+      continue;
+    }
+    title = false;
     slugs.add(n === 0 ? base : `${base}-${n}`);
   }
   return slugs;

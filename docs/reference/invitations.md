@@ -23,7 +23,8 @@ Create an invitation to the scope and return its token once. Only the token's SH
     - `reason` (`string`), required. Not blank.
     - `durationMs` (`number`), required. More than zero and at most the grant kind's `maxDurationMs`. Counted from acceptance.
   - `expiresInMs` (`number`), default seven days. How long the invitation stays open.
-  - `reason`, `metadata`: as in [`ChangeOptions`](members.md#changeoptions).
+  - `reason` (`string`), optional. As in [`ChangeOptions`](members.md#changeoptions).
+  - `metadata` (`unknown`), optional. As in [`ChangeOptions`](members.md#changeoptions).
 
 **Returns:** `Promise<{ token: string; invitationId: string }>`. The raw `token`, returned only here, and the invitation's id.
 
@@ -81,7 +82,8 @@ Accept an invitation as the caller. It works from a mutation or an action.
 - `token` (`string`), required. The raw token.
 - `opts` (object), optional:
   - `acceptCheck` ([`AcceptCheck`](#acceptcheck)), optional. Required for a `"hook"` invitation: return `true` to let the caller accept.
-  - `reason`, `metadata`: as in [`ChangeOptions`](members.md#changeoptions).
+  - `reason` (`string`), optional. As in [`ChangeOptions`](members.md#changeoptions).
+  - `metadata` (`unknown`), optional. As in [`ChangeOptions`](members.md#changeoptions).
 
 **Returns:** `Promise<AcceptResult>`; see [`AcceptResult`](#acceptresult).
 
