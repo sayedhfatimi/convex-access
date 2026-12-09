@@ -91,6 +91,16 @@ export const create = mutation({
     await requireScope(ctx, args.kind, args.scopeId);
     const target =
       args.bind === "email" ? normalizeEmail(args.target) : args.target;
+    if (args.bind === "email" && (target === "" || !target.includes("@"))) {
+      throw accessError("INVALID", "An email invitation needs an email target");
+    }
+    const duplicate = await ctx.db
+      .query("invitations")
+      .withIndex("by_token", (q) => q.eq("tokenHash", args.tokenHash))
+      .first();
+    if (duplicate) {
+      throw accessError("CONFLICT", "An invitation with this token exists");
+    }
     const id = await ctx.db.insert("invitations", {
       kind: args.kind,
       scopeId: args.scopeId,
@@ -170,15 +180,13 @@ export const accept = mutation({
     if (inv.expiresAt <= now) {
       throw accessError("INVALID", "Invitation has expired");
     }
-    // [D4] Email binding. "bearer" and "hook" ignore the email; for "hook"
-    // the client enforces acceptCheck before calling.
+    // [D4] Email binding, deny by default: needs a non-blank email equal to the
+    // target AND `emailVerified === true` (a missing claim is refused). "bearer"
+    // and "hook" ignore the email; for "hook" the client enforces acceptCheck.
+    const email = normalizeEmail(args.email ?? "");
     if (
       inv.bind === "email" &&
-      !(
-        args.email !== undefined &&
-        normalizeEmail(args.email) === inv.target &&
-        args.emailVerified !== false
-      )
+      !(email !== "" && email === inv.target && args.emailVerified === true)
     ) {
       throw accessError(
         "FORBIDDEN",

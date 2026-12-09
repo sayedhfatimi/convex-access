@@ -142,6 +142,7 @@ describe("invitations", () => {
     expect(peeked?.target).toBe("ana@example.com");
     for (const bad of [
       { email: "ana@example.com", emailVerified: false },
+      { email: "ana@example.com" },
       { email: "other@example.com", emailVerified: true },
       {},
     ]) {
@@ -282,6 +283,9 @@ describe("invitations", () => {
     expect(
       (await t.query(api.invitations.peek, { tokenHash: b.tokenHash }))?.state,
     ).toBe("pending");
+    expect(
+      await t.query(api.members.get, { ...org, subject: "bob" }),
+    ).toMatchObject({ role: "viewer", suspended: true });
   });
 
   test("peek reports state without accepting; list filters and hides the hash", async () => {
@@ -380,5 +384,67 @@ describe("invitations", () => {
         ),
       ),
     ).toBe("INVALID");
+  });
+
+  test("a blank or malformed email target is refused, and a blank email never binds", async () => {
+    const t = await setup();
+    for (const target of ["", "  ", "no-at-sign"]) {
+      expect(
+        await code(
+          t.mutation(
+            api.invitations.create,
+            createArgs({ bind: "email", target }),
+          ),
+        ),
+      ).toBe("INVALID");
+    }
+    // a legacy row with a blank target still cannot be accepted with a blank email
+    const a = createArgs({ bind: "email", target: "ana@example.com" });
+    await t.mutation(api.invitations.create, a);
+    expect(
+      await code(
+        t.mutation(
+          api.invitations.accept,
+          acceptArgs(a.tokenHash, { email: "", emailVerified: true }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    const blank = createArgs({ bind: "email", target: "" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("invitations", {
+        kind: "org",
+        scopeId: "acme",
+        role: "member",
+        target: "",
+        bind: "email",
+        tokenHash: blank.tokenHash,
+        createdBy: sys,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + HOUR,
+      });
+    });
+    expect(
+      await code(
+        t.mutation(
+          api.invitations.accept,
+          acceptArgs(blank.tokenHash, { email: "", emailVerified: true }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("a duplicate token hash is a CONFLICT", async () => {
+    const t = await setup();
+    const a = createArgs();
+    await t.mutation(api.invitations.create, a);
+    expect(
+      await code(
+        t.mutation(
+          api.invitations.create,
+          createArgs({ tokenHash: a.tokenHash }),
+        ),
+      ),
+    ).toBe("CONFLICT");
+    expect(await auditOf(t, "invitation.created")).toHaveLength(1);
   });
 });
