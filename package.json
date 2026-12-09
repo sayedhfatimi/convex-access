@@ -92,5 +92,8 @@
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "convex-helpers": "^0.1.139"
   }
 }

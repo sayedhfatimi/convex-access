@@ -76,6 +76,15 @@ export const policy = definePolicy({
         member: { rank: 1, can: ["docs.read"] },
       },
     },
+    /** Blogs: authors write their own posts, editors (rank 2 and up) any. */
+    blog: {
+      issuers: ["https://customer"],
+      permissions: ["posts.write"],
+      roles: {
+        editor: { rank: 2, can: ["posts.write"] },
+        author: { rank: 1, can: ["posts.write"] },
+      },
+    },
     /** Machine callers: API keys the app verifies itself (`verifiedCaller`). */
     feed: {
       issuers: ["app:apikey"],
