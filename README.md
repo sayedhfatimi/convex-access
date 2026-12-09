@@ -13,11 +13,13 @@
 
 <!-- START: Include on https://convex.dev/components -->
 
-**[Docs](https://convex-access.dev)** · **[API reference](https://convex-access.dev/reference/)** · **[npm](https://www.npmjs.com/package/@sayedhfatimi/convex-access)** · **[Changelog](https://github.com/sayedhfatimi/convex-access/blob/main/CHANGELOG.md)**
+**[Docs](https://convex-access.dev)** · **[API reference](https://convex-access.dev/reference/)** · **[Live demo](https://demo.convex-access.dev)** · **[npm](https://www.npmjs.com/package/@sayedhfatimi/convex-access)** · **[Changelog](https://github.com/sayedhfatimi/convex-access/blob/main/CHANGELOG.md)**
 
 Authorisation for [Convex](https://convex.dev): roles, memberships, invitations, time-limited grants and an audit trail, with any sign-in provider. You declare your roles and permissions in code, and every check reads the caller from `ctx.auth`, so a check can never be handed someone else's identity. Adapters for Clerk, WorkOS and Convex Auth are included; another provider takes a few lines.
 
 Authentication stays with your sign-in provider. This component decides what a signed-in person may do, and where. Swap the provider, keep the user ids, and every role, membership and grant keeps working.
+
+Live demo: [demo.convex-access.dev](https://demo.convex-access.dev) puts two real signed-in people side by side in one workspace: invite, change roles, suspend, open a one-minute admin grant and watch it expire, with every refusal coming from the server and every change in the audit trail. Its source is [convex-access-demo](https://github.com/sayedhfatimi/convex-access-demo).
 
 ## Why convex-access
 
