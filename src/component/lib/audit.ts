@@ -28,54 +28,54 @@ type Visibility = NonNullable<Doc<"audit">["grantVisibility"]>;
 export type ActingGrant = { grantId?: Id<"grants">; visibility: Visibility };
 
 /**
- * The acting grant for `actingGrantId`, read from its row. A row that is gone
- * counts as `hidden` (fail closed).
+ * The grant a change was made through, from the grant ids the client sent
+ * (one per acting decision; usually one). The strictest visibility decides:
+ * any `hidden` grant, or a row that is gone, makes it `hidden`; two different
+ * `afterClose` grants also fail closed to `hidden`, since one entry tracks
+ * one acting grant. Otherwise the single `afterClose` grant, or the first
+ * `visible` one.
  */
 export async function actingGrant(
   ctx: QueryCtx,
-  actingGrantId: Id<"grants"> | undefined,
+  ids: Id<"grants">[] | undefined,
 ): Promise<ActingGrant | undefined> {
-  if (actingGrantId === undefined) return undefined;
-  const grant = await ctx.db.get(actingGrantId);
-  return grant
-    ? { grantId: grant._id, visibility: grant.visibility }
-    : { visibility: "hidden" };
+  const unique = [...new Set(ids ?? [])];
+  if (unique.length === 0) return undefined;
+  const found: ActingGrant[] = [];
+  for (const id of unique) {
+    const grant = await ctx.db.get(id);
+    found.push(
+      grant
+        ? { grantId: grant._id, visibility: grant.visibility }
+        : { visibility: "hidden" },
+    );
+  }
+  const hidden = found.find((g) => g.visibility === "hidden");
+  if (hidden) return hidden;
+  const late = found.filter((g) => g.visibility === "afterClose");
+  if (late.length > 1)
+    return { grantId: late[0]?.grantId, visibility: "hidden" };
+  return late[0] ?? found[0];
 }
 
-const STRICTNESS: Record<Visibility, number> = {
-  visible: 0,
-  afterClose: 1,
-  hidden: 2,
-};
-
 /**
- * Stamps an entry with the grant the change was made through, so the owner
- * view hides it as it hides the grant. An entry with no grant of its own
- * takes the acting grant's `grantId` and `grantVisibility`. An entry about a
- * grant or a grant invitation keeps its own unless the acting grant is
- * stricter: `hidden` wins; `afterClose` takes the acting `grantId` when the
- * entry has none, and otherwise (its `grantId` is its own grant) fails closed
- * to `hidden`.
+ * Stamps an entry with the grant the change was made through
+ * (`actingGrantId`, `actingGrantVisibility`), which the owner view checks
+ * besides the entry's own grant. An entry with no grant of its own also
+ * takes it as its `grantId` and `grantVisibility`.
  */
 function stamp(entry: AuditEntry, acting: ActingGrant | undefined): AuditEntry {
   if (!acting) return entry;
-  if (entry.grantId === undefined && entry.grantVisibility === undefined) {
-    return {
-      ...entry,
-      grantId: acting.grantId,
-      grantVisibility: acting.visibility,
-    };
-  }
-  const own = entry.grantVisibility ?? "visible";
-  if (STRICTNESS[acting.visibility] <= STRICTNESS[own]) return entry;
-  if (
-    acting.visibility === "afterClose" &&
-    entry.grantId === undefined &&
-    acting.grantId !== undefined
-  ) {
-    return { ...entry, grantId: acting.grantId, grantVisibility: "afterClose" };
-  }
-  return { ...entry, grantVisibility: "hidden" };
+  const own =
+    entry.grantId === undefined && entry.grantVisibility === undefined
+      ? { grantId: acting.grantId, grantVisibility: acting.visibility }
+      : {};
+  return {
+    ...entry,
+    ...own,
+    actingGrantId: acting.grantId,
+    actingGrantVisibility: acting.visibility,
+  };
 }
 
 /**
@@ -105,12 +105,28 @@ export async function writeAudit(
  * grant is closed: for a grant entry that is its grant, for an invitation
  * entry the grant that invitation opened (found through its `grant.opened`
  * entry). An invitation never accepted has opened none, so it stays hidden. A
- * deleted grant counts as closed.
+ * deleted grant counts as closed. An entry made through an acting grant is
+ * also hidden while that grant would be: `hidden` always, `afterClose` until
+ * it closes. So an entry tied to two grants shows only once both allow it.
  */
 export async function hiddenFromOwner(
   ctx: QueryCtx,
-  entry: Pick<Doc<"audit">, "grantId" | "invitationId" | "grantVisibility">,
+  entry: Pick<
+    Doc<"audit">,
+    | "grantId"
+    | "invitationId"
+    | "grantVisibility"
+    | "actingGrantId"
+    | "actingGrantVisibility"
+  >,
 ): Promise<boolean> {
+  // A change made through a grant stays hidden as that grant does.
+  if (entry.actingGrantVisibility === "hidden") return true;
+  if (entry.actingGrantVisibility === "afterClose") {
+    if (!entry.actingGrantId) return true;
+    const acting = await ctx.db.get(entry.actingGrantId);
+    if (acting !== null && acting.closedAt === undefined) return true;
+  }
   let visibility = entry.grantVisibility;
   if (visibility === undefined) {
     if (entry.grantId) {

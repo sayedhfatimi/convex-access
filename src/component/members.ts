@@ -65,7 +65,7 @@ async function removeMember(
     actor: Doc<"audit">["actor"];
     reason?: string;
     metadata?: unknown;
-    actingGrantId?: Id<"grants">;
+    actingGrantIds?: Id<"grants">[];
   },
   action: "member.revoked" | "member.left",
   what: string,
@@ -86,7 +86,7 @@ async function removeMember(
       reason,
       metadata: withAppMetadata(undefined, metadata),
     },
-    await actingGrant(ctx, args.actingGrantId),
+    await actingGrant(ctx, args.actingGrantIds),
   );
   return null;
 }
@@ -155,8 +155,8 @@ export const assign = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.union(
     v.literal("assigned"),
@@ -169,7 +169,7 @@ export const assign = mutation({
     const existing = await findMember(ctx, kind, scopeId, subject);
     const target = {
       ...args,
-      acting: await actingGrant(ctx, args.actingGrantId),
+      acting: await actingGrant(ctx, args.actingGrantIds),
     };
     if (!existing) {
       await insertMember(ctx, target);
@@ -189,8 +189,8 @@ export const revoke = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.null(),
   handler: async (ctx, args) =>
@@ -228,13 +228,13 @@ export const suspend = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.null(),
   handler: async (
     ctx,
-    { kind, scopeId, subject, actor, reason, metadata, actingGrantId },
+    { kind, scopeId, subject, actor, reason, metadata, actingGrantIds },
   ) => {
     const member = await requireMember(ctx, kind, scopeId, subject);
     refuseOwner(member, "suspended");
@@ -253,7 +253,7 @@ export const suspend = mutation({
         reason,
         metadata: withAppMetadata(undefined, metadata),
       },
-      await actingGrant(ctx, actingGrantId),
+      await actingGrant(ctx, actingGrantIds),
     );
     return null;
   },
@@ -267,13 +267,13 @@ export const resume = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.null(),
   handler: async (
     ctx,
-    { kind, scopeId, subject, actor, reason, metadata, actingGrantId },
+    { kind, scopeId, subject, actor, reason, metadata, actingGrantIds },
   ) => {
     const member = await requireMember(ctx, kind, scopeId, subject);
     if (member.suspendedAt === undefined) return null;
@@ -293,7 +293,7 @@ export const resume = mutation({
         reason,
         metadata: withAppMetadata(undefined, metadata),
       },
-      await actingGrant(ctx, actingGrantId),
+      await actingGrant(ctx, actingGrantIds),
     );
     return null;
   },

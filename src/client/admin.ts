@@ -102,6 +102,9 @@ export type AuditEntry = {
   grantId?: string;
   invitationId?: string;
   grantVisibility?: GrantVisibility;
+  /** The grant the actor made the change through, when there was one. */
+  actingGrantId?: string;
+  actingGrantVisibility?: GrantVisibility;
   reason?: string;
   // biome-ignore lint/suspicious/noExplicitAny: app-supplied JSON
   metadata?: any;
@@ -454,7 +457,7 @@ type Acting = {
    * so the change's entries are stamped with it and the owner view hides
    * them as it hides the grant.
    */
-  acting: { actingGrantId?: string };
+  acting: { actingGrantIds?: string[] };
 };
 
 function adminPermission(
@@ -513,7 +516,7 @@ async function acting(
     rank: effectiveRank(decision),
     acting:
       decision.via === "grant" && decision.grantId !== undefined
-        ? { actingGrantId: decision.grantId }
+        ? { actingGrantIds: [decision.grantId] }
         : {},
   };
 }
@@ -522,6 +525,16 @@ function refuseSelf(a: Acting, subject: string) {
   if (subject === a.who.subject) {
     throw forbidden("You can't change your own membership; use leave");
   }
+}
+
+/**
+ * The acting grants of every decision a change needed (invite and grants):
+ * the component stamps the strictest, so a hidden grant behind either one
+ * hides the entry.
+ */
+function actingOf(...decisions: Acting[]): { actingGrantIds?: string[] } {
+  const ids = decisions.flatMap((d) => d.acting.actingGrantIds ?? []);
+  return ids.length > 0 ? { actingGrantIds: ids } : {};
 }
 
 /** The ceiling: `role` for a member currently holding `current` (if any). */
@@ -751,8 +764,9 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       withinCeiling(a, role);
       const { bind, expiresAt } = invitationTerms(opts);
       let grant: ReturnType<typeof grantSpec> | undefined;
+      let g: Acting | undefined;
       if (opts.grant) {
-        const g = await acting(ctx, core, who, a.scope, "grants");
+        g = await acting(ctx, core, who, a.scope, "grants");
         withinCeiling(g, role);
         grant = grantSpec(compiled, opts.grant);
       }
@@ -765,7 +779,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         tokenHash,
         expiresAt,
         actor: a.actor,
-        ...a.acting,
+        ...actingOf(a, ...(g ? [g] : [])),
         ...defined({
           grant,
           reason: opts.reason,
@@ -836,17 +850,16 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       // The same bar as creating it: the role within the ceiling, and a grant
       // invitation also needs the grants permission and its ceiling.
       withinCeiling(a, inv.role);
+      let g: Acting | undefined;
       if (inv.grantKind !== undefined) {
-        withinCeiling(
-          await acting(ctx, core, who, a.scope, "grants"),
-          inv.role,
-        );
+        g = await acting(ctx, core, who, a.scope, "grants");
+        withinCeiling(g, inv.role);
       }
       return await ctx.runMutation(component.invitations.revoke, {
         invitationId,
         scope: ref(a.scope),
         actor: a.actor,
-        ...a.acting,
+        ...actingOf(a, ...(g ? [g] : [])),
         ...defined({ reason: opts?.reason, metadata: opts?.metadata }),
       });
     },

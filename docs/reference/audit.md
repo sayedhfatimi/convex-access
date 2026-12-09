@@ -51,6 +51,9 @@ export type AuditEntry = {
   grantId?: string;
   invitationId?: string;
   grantVisibility?: GrantVisibility;
+  /** The grant the actor made the change through, when there was one. */
+  actingGrantId?: string;
+  actingGrantVisibility?: GrantVisibility;
   reason?: string;
   // biome-ignore lint/suspicious/noExplicitAny: app-supplied JSON
   metadata?: any;
@@ -64,7 +67,8 @@ One audit entry.
 - `action`: what happened; see [`AuditAction`](#auditaction).
 - `kind`, `scopeId`: the scope.
 - `subject`, `role`: whom the change was about, and the role involved. `relatedSubject` is the other party where there is one, such as the previous owner on a transfer.
-- `grantId`, `invitationId`, `grantVisibility`: set on grant and invitation entries. A change made by someone acting through a grant also carries that grant's `grantId` and `grantVisibility`, so the owner view hides it as it hides the grant. An entry about a grant of its own keeps its own `grantId`; if the acting grant is stricter, its `grantVisibility` becomes the stricter one (`"hidden"` when the acting grant is `"afterClose"` and the entry already names a grant).
+- `grantId`, `invitationId`, `grantVisibility`: set on grant and invitation entries.
+- `actingGrantId`, `actingGrantVisibility`: set on a change made by someone acting through a grant (an entry with no grant of its own also takes it as its `grantId` and `grantVisibility`). The owner view hides the entry while either its own grant or the acting grant would be hidden, so an entry tied to two `afterClose` grants appears only once both are closed. When a change needed two decisions through different grants (an invitation carrying a grant), the strictest visibility is stored; two different `afterClose` grants count as `"hidden"`.
 - `reason`: the reason given with the change.
 - `metadata`: the component's own fields (such as an invitation's `target` or a batch's `more`), and your `metadata` under `metadata.app`.
 
