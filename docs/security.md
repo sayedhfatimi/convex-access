@@ -11,6 +11,7 @@ This page sets out what convex-access guarantees, what your app must still do, a
 - **The component never reads `process.env`, `ctx.auth` or your tables**, and defines no HTTP routes. Everything it knows, your app passed it.
 - **Denials say little.** A `FORBIDDEN` is always `Not allowed`: it never says whether the issuer, the role or the scope was wrong.
 - **Rank ceilings and owner invariants.** Nobody gives a role above their ceiling, changes their own membership, or removes the owner. Ownership moves only by transfer.
+- **Grant visibility holds for the whole scope side.** `listGrants`, `listAudit` and `listInvitations` give the owner view to anyone whose access to the list comes from a membership or a baseline of the scope, not just the owner; only a grant or staff reach (your platform's side) sees `hidden` grants and open `afterClose` ones. See [Grants](grants.md#visibility).
 
 ## What your app must still do
 

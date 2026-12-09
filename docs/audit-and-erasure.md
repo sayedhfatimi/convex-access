@@ -19,7 +19,7 @@ export const orgAudit = query({
 });
 ```
 
-Reading needs the audit permission (`audit.read` by default). The owner of an owned scope can always read it, in the owner view: it hides grants of `hidden` kinds, and grants of `afterClose` kinds until they close (see [Grants](grants.md#visibility)).
+Reading needs the audit permission (`audit.read` by default). The owner of an owned scope can always read it, in the owner view: it hides grants of `hidden` kinds, and grants of `afterClose` kinds until they close (see [Grants](grants.md#visibility)). Anyone else on the scope's side (a membership role or a baseline that holds the permission) gets the owner view too; a grant or staff reach sees every entry, and so does the system path's `listAudit`.
 
 **Owner view pages can be short.** Hidden entries are filtered after the page is read, so a page may hold fewer entries than you asked for, or none, while more remain. Keep paging until `isDone` is `true`.
 

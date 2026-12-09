@@ -148,10 +148,31 @@ export type SystemAccess<Pol extends Policy> = {
     ctx: SystemCtx,
     opts: { olderThanMs: number },
   ): Promise<{ deleted: number; more: boolean }>;
+  /** The scope's grants, newest first, at most 200: the admin view (every grant). */
+  listGrants<K extends KindOf<Pol>>(
+    ctx: RunQueryCtx & { auth: Auth },
+    scope: ScopeRef<K>,
+    opts?: { includeClosed?: boolean },
+  ): Promise<Grant[]>;
+  /** The scope's audit trail, newest first: the admin view (every entry). */
+  listAudit<K extends KindOf<Pol>>(
+    ctx: RunQueryCtx & { auth: Auth },
+    scope: ScopeRef<K>,
+    paginationOpts: PaginationOptions,
+  ): Promise<PaginationResult<AuditEntry>>;
+  /**
+   * Every entry about `subject` across scopes, newest first: for a data
+   * subject's access request. The admin view.
+   */
+  listAuditForSubject(
+    ctx: RunQueryCtx & { auth: Auth },
+    subject: string,
+    paginationOpts: PaginationOptions,
+  ): Promise<PaginationResult<AuditEntry>>;
 };
 ```
 
-What [`asSystem`](#assystem) returns. Every method works from a mutation or an action (an HTTP action included) and refuses in a signed-in call unless `allowSignedIn` was given:
+What [`asSystem`](#assystem) returns. Every change works from a mutation or an action (an HTTP action included); the three lists also work from a query. Every method refuses in a signed-in call unless `allowSignedIn` was given:
 
 - `asSystem refuses to run in a signed-in call`: `ctx.auth` holds an identity and `allowSignedIn` is not set. The code is `FORBIDDEN`.
 
@@ -502,6 +523,78 @@ Retention: delete audit entries older than `olderThanMs`, oldest first, up to 50
 - `olderThanMs must be a finite number >= 0`: `olderThanMs` is negative or not finite. The code is `INVALID`.
 
 **See also:** [Retention](../audit-and-erasure.md#retention).
+
+## `SystemAccess.listGrants`
+
+```ts
+listGrants<K extends KindOf<Pol>>(ctx: QueryCtx | MutationCtx | ActionCtx, scope: ScopeRef<K>, opts?: { includeClosed?: boolean }): Promise<Grant[]>;
+```
+
+The scope's grants, newest first, at most 200, in the admin view: every grant, `hidden` and open `afterClose` ones included.
+
+**Parameters:**
+
+- `ctx` (`QueryCtx | MutationCtx | ActionCtx`), required.
+- `scope` ([`ScopeRef<K>`](access-client.md#scoperef)), required.
+- `opts` (object), optional:
+  - `includeClosed` (`boolean`), default `false`. Include closed and expired grants.
+
+**Returns:** `Promise<Grant[]>`; see [`Grant`](grants.md#grant).
+
+**Errors:**
+
+- `asSystem refuses to run in a signed-in call`: see [`SystemAccess`](#systemaccess). The code is `FORBIDDEN`.
+
+**Behaviour:**
+
+- A scope that does not exist is refused with the code `NOT_FOUND`.
+
+**See also:** [Visibility](../grants.md#visibility).
+
+## `SystemAccess.listAudit`
+
+```ts
+listAudit<K extends KindOf<Pol>>(ctx: QueryCtx | MutationCtx | ActionCtx, scope: ScopeRef<K>, paginationOpts: PaginationOptions): Promise<PaginationResult<AuditEntry>>;
+```
+
+The scope's audit trail, newest first, a page at a time, in the admin view: every entry.
+
+**Parameters:**
+
+- `ctx` (`QueryCtx | MutationCtx | ActionCtx`), required.
+- `scope` ([`ScopeRef<K>`](access-client.md#scoperef)), required.
+- `paginationOpts` (`PaginationOptions`), required.
+
+**Returns:** `Promise<PaginationResult<AuditEntry>>`; see [`AuditEntry`](audit.md#auditentry).
+
+**Errors:**
+
+- `asSystem refuses to run in a signed-in call`: see [`SystemAccess`](#systemaccess). The code is `FORBIDDEN`.
+
+**See also:** [The audit trail](../audit-and-erasure.md#the-audit-trail).
+
+## `SystemAccess.listAuditForSubject`
+
+```ts
+listAuditForSubject(ctx: QueryCtx | MutationCtx | ActionCtx, subject: string, paginationOpts: PaginationOptions): Promise<PaginationResult<AuditEntry>>;
+```
+
+Every entry about `subject` across scopes, newest first, a page at a time: for a data subject's access request. It matches the entry's `subject` field, not its actor.
+
+**Parameters:**
+
+- `ctx` (`QueryCtx | MutationCtx | ActionCtx`), required.
+- `subject` (`string`), required.
+- `paginationOpts` (`PaginationOptions`), required.
+
+**Returns:** `Promise<PaginationResult<AuditEntry>>`; see [`AuditEntry`](audit.md#auditentry).
+
+**Errors:**
+
+- `asSystem refuses to run in a signed-in call`: see [`SystemAccess`](#systemaccess). The code is `FORBIDDEN`.
+- `listAuditForSubject needs a subject`: `subject` is blank. The code is `INVALID`.
+
+**See also:** [Erasure](../audit-and-erasure.md#erasure).
 
 ## `SystemCtx`
 

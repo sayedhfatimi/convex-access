@@ -155,6 +155,10 @@ The scope's invitations, newest first, at most 200. It works from a query, mutat
 - `Sign in to continue`: no caller. The code is `UNAUTHENTICATED`.
 - `Not allowed`: the caller lacks the invite permission. The code is `FORBIDDEN`.
 
+**Behaviour:**
+
+- The same sides as [`listGrants`](grants.md#listgrants): through a grant or staff reach, every invitation. Through a membership or a baseline, the owner view: an invitation carrying a grant of a `"hidden"` kind never appears, and one carrying an `"afterClose"` grant appears only once the grant it opened is closed (an invitation never accepted opened none).
+
 ## `Invitation`
 
 ```ts

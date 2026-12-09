@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { register } from "../../src/test.js";
 import { api, internal } from "./_generated/api.js";
+import { access } from "./access.js";
 import schema from "./schema.js";
 
 const STAFF = "https://staff";
@@ -296,6 +297,38 @@ describe("the system path", () => {
             role: "admin",
             durationMs: HOUR,
           }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("the system path lists grants and the audit trail in the admin view, and audit by subject", async () => {
+    const { t } = setup();
+    await t.mutation(internal.staff.createOrg, {
+      orgId: "acme",
+      owner: { subject: "alice", role: "admin" },
+    });
+    await t.mutation(internal.staff.openBreakglass, {
+      orgId: "acme",
+      subject: "sam",
+      role: "admin",
+      durationMs: HOUR,
+    });
+    const system = access.asSystem("support-console", "data subject request");
+    const org = access.scope("org", "acme");
+    const grants = await t.run((ctx) => system.listGrants(ctx, org));
+    expect(grants.map((g) => g.grantKind)).toEqual(["breakglass"]);
+    const entries = await t.run((ctx) => system.listAudit(ctx, org, page));
+    expect(entries.page.map((e) => e.action)).toContain("grant.opened");
+    const aboutSam = await t.run((ctx) =>
+      system.listAuditForSubject(ctx, "sam", page),
+    );
+    expect(aboutSam.page.map((e) => e.action)).toEqual(["grant.opened"]);
+    // Still the system path: refused inside a signed-in call.
+    expect(
+      await codeOf(
+        t
+          .withIdentity({ issuer: CUSTOMER, subject: "x" })
+          .run((ctx) => system.listAuditForSubject(ctx, "sam", page)),
       ),
     ).toBe("FORBIDDEN");
   });

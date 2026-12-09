@@ -4,58 +4,10 @@ import { accessError } from "../shared/errors.js";
 import { newToken } from "../shared/token.js";
 import type { Actor } from "../shared/types.js";
 import { vActor } from "../shared/validators.js";
-import type { Doc } from "./_generated/dataModel.js";
-import type { QueryCtx } from "./_generated/server.js";
 import { mutation, query } from "./_generated/server.js";
-import { withAppMetadata, writeAudit } from "./lib/audit.js";
+import { hiddenFromOwner, withAppMetadata, writeAudit } from "./lib/audit.js";
 import { BATCH, phase, runPhases } from "./lib/batch.js";
 import { closeGrant } from "./lib/grants.js";
-
-/**
- * Owner view rule, failing closed. The grant visibility comes from the entry's
- * stamp; an entry about a grant or invitation with no stamp is decided by
- * looking the row up (a deleted row hides the entry; an invitation without a
- * grant is visible). `hidden` is never shown. `afterClose` is hidden until the
- * grant is closed: for a grant entry that is its grant, for an invitation
- * entry the grant that invitation opened (found through its `grant.opened`
- * entry). An invitation never accepted has opened none, so it stays hidden. A
- * deleted grant counts as closed.
- */
-async function hiddenFromOwner(
-  ctx: QueryCtx,
-  entry: Doc<"audit">,
-): Promise<boolean> {
-  let visibility = entry.grantVisibility;
-  if (visibility === undefined) {
-    if (entry.grantId) {
-      const grant = await ctx.db.get(entry.grantId);
-      if (!grant) return true;
-      visibility = grant.visibility;
-    } else if (entry.invitationId) {
-      const inv = await ctx.db.get(entry.invitationId);
-      if (!inv) return true;
-      visibility = inv.grant?.visibility ?? "visible";
-    } else {
-      return false;
-    }
-  }
-  if (visibility === "hidden") return true;
-  if (visibility !== "afterClose") return false;
-  let grantId = entry.grantId;
-  if (!grantId && entry.invitationId) {
-    const invitationId = entry.invitationId;
-    const opened = await ctx.db
-      .query("audit")
-      .withIndex("by_invitation", (q) => q.eq("invitationId", invitationId))
-      .filter((q) => q.neq(q.field("grantId"), undefined))
-      .first();
-    if (!opened) return true;
-    grantId = opened.grantId;
-  }
-  if (!grantId) return true;
-  const grant = await ctx.db.get(grantId);
-  return grant !== null && grant.closedAt === undefined;
-}
 
 /**
  * Newest first, one scope's entries.

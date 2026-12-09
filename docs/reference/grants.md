@@ -115,8 +115,11 @@ The scope's grants, newest first, at most 200. It works from a query, mutation o
 
 **Behaviour:**
 
-- A caller who holds the grants permission through a role, a grant, a baseline or reach sees every grant.
-- The owner otherwise gets the owner view: grants of `"hidden"` kinds never appear, and grants of `"afterClose"` kinds appear only once closed. The view is filtered after the 200 rows are read, so it can hold fewer.
+- The view depends on where the caller's access comes from, not on the permission. Through a grant or staff reach (the platform side), the caller sees every grant: the admin view.
+- Through a membership role, the owner flag or a baseline of the scope itself (the scope side), the caller gets the owner view: grants of `"hidden"` kinds never appear, and grants of `"afterClose"` kinds appear only once closed. The owner gets the owner view even without the grants permission.
+- The deciding source is the one `require` would report: the caller's own sources first, reach only when none passes.
+- The owner view is filtered after the 200 rows are read, so it can hold fewer.
+- [`SystemAccess.listGrants`](system.md#systemaccesslistgrants) lists the admin view from server code.
 
 **See also:** [Visibility](../grants.md#visibility).
 

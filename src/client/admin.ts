@@ -10,7 +10,6 @@ import {
   type Check,
   canAssign,
   type Decision,
-  type EvaluateInput,
   effectiveRank,
   evaluate,
   holdings,
@@ -265,17 +264,23 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
     scope: ScopeRef<K>,
     paginationOpts: PaginationOptions,
   ): Promise<PaginationResult<Member>>;
-  /** Invitations of the scope, newest first, at most 200 (invite permission). */
+  /**
+   * Invitations of the scope, newest first, at most 200 (invite permission).
+   * The same sides as `listGrants`: the scope side doesn't see invitations
+   * carrying a `hidden` grant, nor an `afterClose` one until its grant closes.
+   */
   listInvitations<K extends KindOf<Pol>>(
     ctx: Q,
     scope: ScopeRef<K>,
     opts?: { state?: Invitation["state"] },
   ): Promise<Invitation[]>;
   /**
-   * Grants of the scope, newest first, at most 200. A holder of the grants
-   * permission (membership, grant, baseline or reach) sees all of them; the
-   * owner otherwise gets the owner view, which hides `hidden` grants and
-   * `afterClose` ones still open.
+   * Grants of the scope, newest first, at most 200 (grants permission). The
+   * view depends on the side the caller's access comes from: through a grant
+   * or staff reach (the platform side), every grant; through a membership or
+   * a baseline of the scope (the scope side), the owner view, which hides
+   * `hidden` grants and `afterClose` ones still open. The owner always gets
+   * the owner view, even without the permission.
    */
   listGrants<K extends KindOf<Pol>>(
     ctx: Q,
@@ -552,11 +557,21 @@ async function existingTarget(
 }
 
 /**
- * The list view for an admin permission: `"admin"` when a source other than
- * the owner flag grants it (membership role, grant, baseline or reach);
- * `"owner"` when the caller owns the scope but holds the permission only
- * through the owner flag, or not at all. The second evaluation runs with the
- * membership's owner flag cleared, so it sees only the non-owner sources.
+ * Which side of a scope a passing decision puts the caller on: a grant or
+ * staff reach is the platform side (the admin view, everything); a
+ * membership (its role or the owner flag) or a baseline of the scope itself
+ * is the scope side (the owner view, which hides `hidden` grants and
+ * `afterClose` ones still open). The view depends on the side, never on
+ * which permission was checked.
+ */
+const sideOf = (d: Decision): "owner" | "admin" =>
+  d.via === "grant" || d.via === "reach" ? "admin" : "owner";
+
+/**
+ * The list view for an admin permission. The permission gates the list; the
+ * deciding source (`evaluate`'s reported source: own sources first, reach
+ * only when none passes) picks the view by `sideOf`. With `ownerAlways`, the
+ * scope's owner gets the owner view even without the permission.
  */
 async function viewOf(
   ctx: RunQueryCtx,
@@ -564,25 +579,18 @@ async function viewOf(
   whoOrNull: Caller | null,
   given: ScopeRef,
   key: keyof AdminPermissions,
+  ownerAlways: boolean,
 ): Promise<{ scope: ScopeRef; view: "owner" | "admin" }> {
   const who = requireCaller(whoOrNull);
   const { scope, kindDef } = resolveScope(core.compiled, given);
   const input = await gather(ctx, core.component, core.compiled, scope, who);
   const opts = { grantIssuers: core.compiled.grantIssuers.get(scope.kind) };
-  const membership = input.lookup?.membership;
-  const ownerless: EvaluateInput =
-    input.lookup && membership
-      ? {
-          ...input,
-          lookup: {
-            ...input.lookup,
-            membership: { ...membership, isOwner: false },
-          },
-        }
-      : input;
   const check: Check = { permission: adminPermission(kindDef, key) };
-  if (passes(evaluate(ownerless, check, opts))) return { scope, view: "admin" };
-  if (holdings(input, opts).isOwner) return { scope, view: "owner" };
+  const decision = evaluate(input, check, opts);
+  if (passes(decision)) return { scope, view: sideOf(decision) };
+  if (ownerAlways && holdings(input, opts).isOwner) {
+    return { scope, view: "owner" };
+  }
   throw forbidden();
 }
 
@@ -901,10 +909,18 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       })) as PaginationResult<Member>;
     },
 
-    async listInvitations(ctx: Q, scope: ScopeRef, opts) {
-      const a = await acting(ctx, core, await whoOf(ctx), scope, "invite");
+    async listInvitations(ctx: Q, given: ScopeRef, opts) {
+      const { scope, view } = await viewOf(
+        ctx,
+        core,
+        await whoOf(ctx),
+        given,
+        "invite",
+        false,
+      );
       return await ctx.runQuery(component.invitations.list, {
-        ...ref(a.scope),
+        ...ref(scope),
+        view,
         ...defined({ state: opts?.state }),
       });
     },
@@ -916,6 +932,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         await whoOf(ctx),
         given,
         "grants",
+        true,
       );
       return await ctx.runQuery(component.grants.list, {
         ...ref(scope),
@@ -935,6 +952,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         await whoOf(ctx),
         given,
         "audit",
+        true,
       );
       return (await ctx.runQuery(component.audit.list, {
         ...ref(scope),

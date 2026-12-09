@@ -887,8 +887,8 @@ describe("invitations through the client", () => {
 });
 
 describe("grants and lists", () => {
-  test("listGrants gives the owner the owner view", async () => {
-    const { seed, customer, t } = setup();
+  test("listGrants: the scope side gets the owner view, grants and reach the admin view", async () => {
+    const { seed, customer, staff, t } = setup();
     // Olga owns the org but her role holds no grants permission.
     await seed.scope("org", "acme", { subject: "olga", role: "viewer" });
     await seed.member("org", "acme", "adam", "admin");
@@ -911,11 +911,27 @@ describe("grants and lists", () => {
       orgId: "acme",
     });
     expect(owner.map((g) => g.grantKind)).toEqual(["support"]);
-    const admin = await customer("adam").query(api.orgs.grants, {
+    // Adam holds the grants permission through his membership: scope side,
+    // so the owner view too. A customer admin never sees a hidden grant.
+    const scopeAdmin = await customer("adam").query(api.orgs.grants, {
       orgId: "acme",
     });
-    expect(admin.map((g) => g.grantKind).sort()).toEqual([
+    expect(scopeAdmin.map((g) => g.grantKind)).toEqual(["support"]);
+    // Staff Sid holds it through a support grant: platform side, admin view.
+    await customer("adam").mutation(api.orgs.openGrant, {
+      orgId: "acme",
+      subject: "sid",
+      role: "admin",
+      kind: "support",
+      reason: "ticket 8",
+      durationMs: HOUR,
+    });
+    const platformSide = await staff("sid").query(api.orgs.grants, {
+      orgId: "acme",
+    });
+    expect(platformSide.map((g) => g.grantKind).sort()).toEqual([
       "breakglass",
+      "support",
       "support",
     ]);
     expect(
@@ -1038,16 +1054,24 @@ const shared = defineAccess(components.access, {
         ops: {
           rank: 1,
           can: ["tickets.read"],
-          reach: { shop: ["members.manage"] },
+          reach: { shop: ["members.manage", "members.invite", "grants.open"] },
         },
       },
     },
     shop: {
       issuers: [ONE],
-      permissions: ["members.manage", "audit.read", "grants.open"],
+      permissions: [
+        "members.manage",
+        "members.invite",
+        "audit.read",
+        "grants.open",
+      ],
       owner: { ownerCan: ["audit.read"] },
       roles: {
-        admin: { rank: 4, can: ["members.manage", "grants.open"] },
+        admin: {
+          rank: 4,
+          can: ["members.manage", "members.invite", "grants.open"],
+        },
         manager: { rank: 3, can: ["members.manage"] },
         viewer: { rank: 1, can: ["grants.open"] },
       },
@@ -1120,8 +1144,62 @@ describe("actor and view rules beyond the example policy", () => {
           .run((ctx) => shared.listAudit(ctx, shop, page)),
       ),
     ).toBe("FORBIDDEN");
-    // His viewer role holds grants.open, so for grants he gets the admin view.
+    // His viewer role holds grants.open, but through his own membership: the
+    // scope side, so the owner view still hides the open breakglass.
     const grants = await owen.run((ctx) => shared.listGrants(ctx, shop));
-    expect(grants.map((g) => g.grantKind)).toEqual(["breakglass"]);
+    expect(grants.map((g) => g.grantKind)).toEqual([]);
+    // Staff reach holding grants.open is the platform side: the admin view.
+    await seed.scope("platform", "default");
+    await seed.member("platform", "default", "pat", "ops");
+    const pat = t.withIdentity({ issuer: ONE, subject: "pat" });
+    const reached = await pat.run((ctx) => shared.listGrants(ctx, shop));
+    expect(reached.map((g) => g.grantKind)).toEqual(["breakglass"]);
+  });
+
+  test("listInvitations hides invitations carrying a hidden or still-open afterClose grant from the scope side", async () => {
+    const { t, seed } = setup();
+    await seed.scope("shop", "s1", { subject: "owen", role: "admin" });
+    const shop = shared.scope("shop", "s1");
+    const owen = t.withIdentity({ issuer: ONE, subject: "owen" });
+    await owen.run((ctx) =>
+      shared.invite(ctx, shop, { target: "vi@example.com", role: "viewer" }),
+    );
+    const { token } = await owen.run((ctx) =>
+      shared.invite(ctx, shop, {
+        target: "gus@example.com",
+        role: "manager",
+        grant: { kind: "breakglass", reason: "incident", durationMs: HOUR },
+      }),
+    );
+    const roles = async () =>
+      (await owen.run((ctx) => shared.listInvitations(ctx, shop))).map(
+        (i) => i.role,
+      );
+    // Pending: it has opened no grant yet, so it stays hidden.
+    expect(await roles()).toEqual(["viewer"]);
+    // Accepted: the grant is open, still hidden.
+    const gus = t.withIdentity({
+      issuer: ONE,
+      subject: "gus",
+      email: "gus@example.com",
+      emailVerified: true,
+    });
+    const accepted = await gus.run((ctx) =>
+      shared.acceptInvitation(ctx, token),
+    );
+    expect(await roles()).toEqual(["viewer"]);
+    // Closed: the owner is told afterwards.
+    if (accepted.outcome !== "grant") throw new Error("expected a grant");
+    await gus.run((ctx) => shared.closeGrant(ctx, shop, accepted.grantId));
+    expect((await roles()).sort()).toEqual(["manager", "viewer"]);
+    // Staff reach with the invite permission is the platform side and sees all.
+    await seed.scope("platform", "default");
+    await seed.member("platform", "default", "pat", "ops");
+    const pat = t.withIdentity({ issuer: ONE, subject: "pat" });
+    expect(
+      (await pat.run((ctx) => shared.listInvitations(ctx, shop)))
+        .map((i) => i.role)
+        .sort(),
+    ).toEqual(["manager", "viewer"]);
   });
 });
