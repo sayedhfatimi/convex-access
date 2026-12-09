@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { accessError } from "../shared/errors.js";
 import { vActor } from "../shared/validators.js";
 import { mutation } from "./_generated/server.js";
-import { writeAudit } from "./lib/audit.js";
+import { actorSubjectOf, writeAudit } from "./lib/audit.js";
 import { phase, runPhases } from "./lib/batch.js";
 import { closeGrant } from "./lib/grants.js";
 import { requireScope } from "./lib/scope.js";
@@ -36,6 +36,7 @@ export const create = mutation({
         role: owner.role,
         isOwner: true,
         grantedBy: actor,
+        grantedBySubject: actorSubjectOf(actor),
         createdAt: now,
         updatedAt: now,
       });
@@ -73,6 +74,19 @@ export const remove = mutation({
       phase(
         (n) =>
           ctx.db
+            .query("grants")
+            .withIndex("by_scope", (q) =>
+              q.eq("kind", kind).eq("scopeId", scopeId),
+            )
+            .take(n),
+        async (grant) => {
+          await closeGrant(ctx, grant, actor, "scopeDeleted", reason);
+          await ctx.db.delete(grant._id);
+        },
+      ),
+      phase(
+        (n) =>
+          ctx.db
             .query("memberships")
             .withIndex("by_scope", (q) =>
               q.eq("kind", kind).eq("scopeId", scopeId),
@@ -89,19 +103,6 @@ export const remove = mutation({
             )
             .take(n),
         (i) => ctx.db.delete(i._id),
-      ),
-      phase(
-        (n) =>
-          ctx.db
-            .query("grants")
-            .withIndex("by_scope", (q) =>
-              q.eq("kind", kind).eq("scopeId", scopeId),
-            )
-            .take(n),
-        async (grant) => {
-          await closeGrant(ctx, grant, actor, "scopeDeleted", reason);
-          await ctx.db.delete(grant._id);
-        },
       ),
     ]);
     let changed = done;

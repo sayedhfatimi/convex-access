@@ -38,6 +38,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             numItems: number;
           };
           scopeId: string;
+          view: "owner" | "admin";
         },
         any,
         Name

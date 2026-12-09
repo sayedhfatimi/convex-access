@@ -3,7 +3,7 @@ import type { Actor } from "../../shared/types.js";
 import { internal } from "../_generated/api.js";
 import type { Doc, Id } from "../_generated/dataModel.js";
 import type { MutationCtx } from "../_generated/server.js";
-import { writeAudit } from "./audit.js";
+import { actorSubjectOf, writeAudit } from "./audit.js";
 import { requireScope } from "./scope.js";
 
 export type GrantVisibility = Doc<"grants">["visibility"];
@@ -47,6 +47,7 @@ export async function openGrant(
     reason: args.reason,
     visibility: args.visibility,
     openedBy: args.actor,
+    openedBySubject: actorSubjectOf(args.actor),
     openedAt: now,
     expiresAt: args.expiresAt,
     sessionKeys: [],
@@ -65,6 +66,7 @@ export async function openGrant(
     subject: args.subject,
     role: args.role,
     grantId,
+    grantVisibility: args.visibility,
     invitationId: args.invitationId,
     reason: args.reason,
     metadata: {
@@ -98,6 +100,7 @@ export async function closeGrant(
   await ctx.db.patch(grant._id, {
     closedAt: Date.now(),
     closedBy,
+    closedBySubject: actorSubjectOf(closedBy),
     closeReason,
     expiryJob: undefined,
   });
@@ -109,6 +112,7 @@ export async function closeGrant(
     subject: grant.subject,
     role: grant.role,
     grantId: grant._id,
+    grantVisibility: grant.visibility,
     reason,
     metadata: { closeReason },
   });
