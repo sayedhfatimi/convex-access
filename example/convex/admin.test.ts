@@ -959,6 +959,43 @@ describe("grants and lists", () => {
     ).toBe("FORBIDDEN");
   });
 
+  test("a change made through an afterClose grant stays out of the owner view until the grant closes", async () => {
+    const { seed, customer, t, audit } = setup();
+    await seed.scope("org", "acme", { subject: "olga", role: "viewer" });
+    // Gil, a customer sign-in, holds a break-glass admin grant.
+    const grantId = await t.mutation(internal.staff.openBreakglass, {
+      orgId: "acme",
+      subject: "gil",
+      role: "admin",
+      durationMs: HOUR,
+    });
+    await customer("gil").mutation(api.orgs.assign, {
+      orgId: "acme",
+      subject: "dan",
+      role: "viewer",
+    });
+    const entry = (await audit("org", "acme")).find(
+      (e) => e.action === "member.assigned" && e.subject === "dan",
+    );
+    expect(entry).toMatchObject({ grantId, grantVisibility: "afterClose" });
+    const ownerSees = async () =>
+      (
+        await customer("olga").query(api.orgs.audit, {
+          orgId: "acme",
+          paginationOpts: page,
+        })
+      ).page.map(
+        (e: { action: string; subject?: string }) =>
+          `${e.action}:${e.subject ?? ""}`,
+      );
+    expect(await ownerSees()).not.toContain("member.assigned:dan");
+    await customer("gil").mutation(api.orgs.closeGrant, {
+      orgId: "acme",
+      grantId,
+    });
+    expect(await ownerSees()).toContain("member.assigned:dan");
+  });
+
   test("closeGrant: the grants permission or the grant's own subject", async () => {
     const { seed, customer, staff, t, component } = setup();
     await seed.scope("org", "acme", { subject: "alice", role: "admin" });

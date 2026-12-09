@@ -614,3 +614,130 @@ describe("owner view of invitation entries", () => {
     expect(reasons).not.toContain("legacy-hidden");
   });
 });
+
+describe("changes made through a grant", () => {
+  const ownerActions = async (t: ReturnType<typeof make>) =>
+    (
+      await t.query(api.audit.list, {
+        ...org,
+        view: "owner",
+        paginationOpts: { numItems: 100, cursor: null },
+      })
+    ).page.map((e) => `${e.action}:${e.subject ?? ""}`);
+
+  test("entries carry the acting grant, so the owner view follows its visibility", async () => {
+    const t = await setup();
+    const hidden = await grant(t, "hal", {
+      role: "admin",
+      visibility: "hidden",
+      actor: sys,
+    });
+    const late = await grant(t, "lea", {
+      role: "admin",
+      visibility: "afterClose",
+      actor: sys,
+    });
+    const shown = await grant(t, "vic", { role: "admin", actor: sys });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "h1",
+      role: "viewer",
+      actor: user("hal"),
+      actingGrantId: hidden,
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "l1",
+      role: "viewer",
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "v1",
+      role: "viewer",
+      actor: user("vic"),
+      actingGrantId: shown,
+    });
+    const [h1] = await auditOf(t, "member.assigned").then((rows) =>
+      rows.filter((r) => r.subject === "h1"),
+    );
+    expect(h1).toMatchObject({ grantId: hidden, grantVisibility: "hidden" });
+    let seen = await ownerActions(t);
+    expect(seen).toContain("member.assigned:v1");
+    expect(seen).not.toContain("member.assigned:h1");
+    expect(seen).not.toContain("member.assigned:l1");
+
+    // Every change the grant holder makes is stamped.
+    await t.mutation(api.members.suspend, {
+      ...org,
+      subject: "l1",
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    await t.mutation(api.members.resume, {
+      ...org,
+      subject: "l1",
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    const inv = await t.mutation(api.invitations.create, {
+      ...org,
+      role: "viewer",
+      target: "x",
+      bind: "bearer",
+      tokenHash: "hash-acting-1",
+      expiresAt: Date.now() + 3_600_000,
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    await t.mutation(api.invitations.revoke, {
+      invitationId: inv,
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    const opened = await t.mutation(api.grants.open, {
+      ...org,
+      subject: "sue",
+      role: "viewer",
+      grantKind: "support",
+      reason: "ticket",
+      visibility: "visible",
+      expiresAt: Date.now() + 3_600_000,
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    await t.mutation(api.grants.close, {
+      grantId: opened,
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    await t.mutation(api.members.revoke, {
+      ...org,
+      subject: "l1",
+      actor: user("lea"),
+      actingGrantId: late,
+    });
+    seen = await ownerActions(t);
+    for (const hiddenWhileOpen of [
+      "member.suspended:l1",
+      "member.resumed:l1",
+      "member.revoked:l1",
+      "invitation.created:",
+      "invitation.revoked:",
+      "grant.opened:sue",
+      "grant.closed:sue",
+    ]) {
+      expect(seen).not.toContain(hiddenWhileOpen);
+    }
+    // Once Lea's grant closes, what she did is shown, except entries about a
+    // grant of their own, which fail closed (their grantId is their own).
+    await t.mutation(api.grants.close, { grantId: late, actor: sys });
+    seen = await ownerActions(t);
+    expect(seen).toContain("member.assigned:l1");
+    expect(seen).toContain("member.revoked:l1");
+    expect(seen).toContain("invitation.created:");
+    expect(seen).not.toContain("grant.opened:sue");
+    expect(seen).not.toContain("member.assigned:h1");
+  });
+});

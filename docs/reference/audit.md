@@ -26,7 +26,7 @@ The scope's audit entries, newest first, a page at a time. It works from a query
 **Behaviour:**
 
 - The view depends on where the caller's access comes from, as for [`listGrants`](grants.md#listgrants). Through a grant or staff reach, the caller sees every entry.
-- Through a membership role, the owner flag or a baseline, the caller gets the owner view: entries about grants of `"hidden"` kinds never appear, and entries about grants of `"afterClose"` kinds appear only once the grant is closed. The owner gets the owner view even without the audit permission.
+- Through a membership role, the owner flag or a baseline, the caller gets the owner view: entries about grants of `"hidden"` kinds never appear, and entries about grants of `"afterClose"` kinds appear only once the grant is closed. So do changes made by someone acting through such a grant. The owner gets the owner view even without the audit permission.
 - [`SystemAccess.listAudit`](system.md#systemaccesslistaudit) and [`SystemAccess.listAuditForSubject`](system.md#systemaccesslistauditforsubject) list the admin view from server code.
 - In the owner view, hidden entries are removed after the page is read, so **a page can be short or empty while more remain**. Keep paging until `isDone` is `true`.
 - Only entries written since the scope was created are listed, so a scope created again with an old id does not show the old scope's trail.
@@ -64,7 +64,7 @@ One audit entry.
 - `action`: what happened; see [`AuditAction`](#auditaction).
 - `kind`, `scopeId`: the scope.
 - `subject`, `role`: whom the change was about, and the role involved. `relatedSubject` is the other party where there is one, such as the previous owner on a transfer.
-- `grantId`, `invitationId`, `grantVisibility`: set on grant and invitation entries.
+- `grantId`, `invitationId`, `grantVisibility`: set on grant and invitation entries. A change made by someone acting through a grant also carries that grant's `grantId` and `grantVisibility`, so the owner view hides it as it hides the grant. An entry about a grant of its own keeps its own `grantId`; if the acting grant is stricter, its `grantVisibility` becomes the stricter one (`"hidden"` when the acting grant is `"afterClose"` and the entry already names a grant).
 - `reason`: the reason given with the change.
 - `metadata`: the component's own fields (such as an invitation's `target` or a batch's `more`), and your `metadata` under `metadata.app`.
 

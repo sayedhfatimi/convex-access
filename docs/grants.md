@@ -68,7 +68,7 @@ Each grant kind sets what the scope's owner sees, in `listGrants` and `listAudit
 - `"afterClose"`: the owner sees it once it is closed or expired. Break-glass, told afterwards.
 - `"hidden"`: the owner never sees it. For a grant the law forbids disclosing.
 
-This is the owner's view, and it is the view of everyone on the scope's side: a caller whose access to the list comes from a membership role, the owner flag or a baseline of the scope gets it too, so the owner can't see a hidden grant by giving someone a role that lists grants. A caller whose access comes from a grant or staff reach, your platform's side, sees everything. The grants (or audit) permission decides whether a caller may list at all; the owner gets the owner view even without it. Invitations that carry a grant follow the same rule in `listInvitations`.
+This is the owner's view, and it is the view of everyone on the scope's side: a caller whose access to the list comes from a membership role, the owner flag or a baseline of the scope gets it too, so the owner can't see a hidden grant by giving someone a role that lists grants. A caller whose access comes from a grant or staff reach, your platform's side, sees everything. The grants (or audit) permission decides whether a caller may list at all; the owner gets the owner view even without it. Invitations that carry a grant follow the same rule in `listInvitations`. Changes made by someone acting through a grant are stamped with it, so a break-glass holder's changes stay out of the owner's view of the audit trail until the grant closes.
 
 ```ts
 /** The org's grants; the owner sees the owner view. */

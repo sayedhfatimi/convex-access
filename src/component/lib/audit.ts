@@ -22,17 +22,75 @@ export function withAppMetadata(
   return { ...own, app };
 }
 
+type Visibility = NonNullable<Doc<"audit">["grantVisibility"]>;
+
+/** The grant a change was made through, when the actor acted via a grant. */
+export type ActingGrant = { grantId?: Id<"grants">; visibility: Visibility };
+
+/**
+ * The acting grant for `actingGrantId`, read from its row. A row that is gone
+ * counts as `hidden` (fail closed).
+ */
+export async function actingGrant(
+  ctx: QueryCtx,
+  actingGrantId: Id<"grants"> | undefined,
+): Promise<ActingGrant | undefined> {
+  if (actingGrantId === undefined) return undefined;
+  const grant = await ctx.db.get(actingGrantId);
+  return grant
+    ? { grantId: grant._id, visibility: grant.visibility }
+    : { visibility: "hidden" };
+}
+
+const STRICTNESS: Record<Visibility, number> = {
+  visible: 0,
+  afterClose: 1,
+  hidden: 2,
+};
+
+/**
+ * Stamps an entry with the grant the change was made through, so the owner
+ * view hides it as it hides the grant. An entry with no grant of its own
+ * takes the acting grant's `grantId` and `grantVisibility`. An entry about a
+ * grant or a grant invitation keeps its own unless the acting grant is
+ * stricter: `hidden` wins; `afterClose` takes the acting `grantId` when the
+ * entry has none, and otherwise (its `grantId` is its own grant) fails closed
+ * to `hidden`.
+ */
+function stamp(entry: AuditEntry, acting: ActingGrant | undefined): AuditEntry {
+  if (!acting) return entry;
+  if (entry.grantId === undefined && entry.grantVisibility === undefined) {
+    return {
+      ...entry,
+      grantId: acting.grantId,
+      grantVisibility: acting.visibility,
+    };
+  }
+  const own = entry.grantVisibility ?? "visible";
+  if (STRICTNESS[acting.visibility] <= STRICTNESS[own]) return entry;
+  if (
+    acting.visibility === "afterClose" &&
+    entry.grantId === undefined &&
+    acting.grantId !== undefined
+  ) {
+    return { ...entry, grantId: acting.grantId, grantVisibility: "afterClose" };
+  }
+  return { ...entry, grantVisibility: "hidden" };
+}
+
 /**
  * Append one audit entry. Sets `at` to now and copies `actor.subject` into
- * `actorSubject` for user and reach actors (system actors have none).
+ * `actorSubject` for user and reach actors (system actors have none). With
+ * `acting`, the entry is stamped with the grant the change was made through.
  */
 export async function writeAudit(
   ctx: MutationCtx,
   entry: AuditEntry,
+  acting?: ActingGrant,
 ): Promise<Id<"audit">> {
   const actorSubject = entry.actorSubject ?? actorSubjectOf(entry.actor);
   return await ctx.db.insert("audit", {
-    ...entry,
+    ...stamp(entry, acting),
     actorSubject,
     at: Date.now(),
   });

@@ -3,7 +3,12 @@ import type { Actor } from "../../shared/types.js";
 import { internal } from "../_generated/api.js";
 import type { Doc, Id } from "../_generated/dataModel.js";
 import type { MutationCtx } from "../_generated/server.js";
-import { actorSubjectOf, withAppMetadata, writeAudit } from "./audit.js";
+import {
+  type ActingGrant,
+  actorSubjectOf,
+  withAppMetadata,
+  writeAudit,
+} from "./audit.js";
 import { requireScope } from "./scope.js";
 
 export type GrantVisibility = Doc<"grants">["visibility"];
@@ -22,6 +27,8 @@ export type OpenGrantArgs = {
   invitationId?: Id<"invitations">;
   /** App-supplied metadata for the audit entry. */
   metadata?: unknown;
+  /** The grant the actor acted through, stamped on the entry. */
+  acting?: ActingGrant;
 };
 
 /**
@@ -60,26 +67,30 @@ export async function openGrant(
     { grantId },
   );
   await ctx.db.patch(grantId, { expiryJob });
-  await writeAudit(ctx, {
-    actor: args.actor,
-    action: "grant.opened",
-    kind: args.kind,
-    scopeId: args.scopeId,
-    subject: args.subject,
-    role: args.role,
-    grantId,
-    grantVisibility: args.visibility,
-    invitationId: args.invitationId,
-    reason: args.reason,
-    metadata: withAppMetadata(
-      {
-        grantKind: args.grantKind,
-        visibility: args.visibility,
-        expiresAt: args.expiresAt,
-      },
-      args.metadata,
-    ),
-  });
+  await writeAudit(
+    ctx,
+    {
+      actor: args.actor,
+      action: "grant.opened",
+      kind: args.kind,
+      scopeId: args.scopeId,
+      subject: args.subject,
+      role: args.role,
+      grantId,
+      grantVisibility: args.visibility,
+      invitationId: args.invitationId,
+      reason: args.reason,
+      metadata: withAppMetadata(
+        {
+          grantKind: args.grantKind,
+          visibility: args.visibility,
+          expiresAt: args.expiresAt,
+        },
+        args.metadata,
+      ),
+    },
+    args.acting,
+  );
   return grantId;
 }
 
@@ -95,6 +106,7 @@ export async function closeGrant(
   closeReason: NonNullable<Doc<"grants">["closeReason"]>,
   reason?: string,
   metadata?: unknown,
+  acting?: ActingGrant,
 ): Promise<boolean> {
   if (grant.closedAt !== undefined) return false;
   if (grant.expiryJob !== undefined && closeReason !== "expired") {
@@ -110,17 +122,21 @@ export async function closeGrant(
     closeReason,
     expiryJob: undefined,
   });
-  await writeAudit(ctx, {
-    actor: closedBy,
-    action: closeReason === "expired" ? "grant.expired" : "grant.closed",
-    kind: grant.kind,
-    scopeId: grant.scopeId,
-    subject: grant.subject,
-    role: grant.role,
-    grantId: grant._id,
-    grantVisibility: grant.visibility,
-    reason,
-    metadata: withAppMetadata({ closeReason }, metadata),
-  });
+  await writeAudit(
+    ctx,
+    {
+      actor: closedBy,
+      action: closeReason === "expired" ? "grant.expired" : "grant.closed",
+      kind: grant.kind,
+      scopeId: grant.scopeId,
+      subject: grant.subject,
+      role: grant.role,
+      grantId: grant._id,
+      grantVisibility: grant.visibility,
+      reason,
+      metadata: withAppMetadata({ closeReason }, metadata),
+    },
+    acting,
+  );
   return true;
 }
