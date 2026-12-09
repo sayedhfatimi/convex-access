@@ -15,7 +15,7 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 **Parameters:**
 
 - `opts` (object), default `{}`:
-  - `tokenLifetimeMs` (`number`), default `60_000`. Your JWT template's token lifetime. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open).
+  - `tokenLifetimeMs` (`number`), default `60_000`. Your JWT template's token lifetime. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open). `clerk()` throws unless it is a finite number, zero or more.
   - `issuers` (`readonly string[]`), optional. When set, the adapter returns `null` for a token whose issuer (trailing slash ignored) is not listed. An empty list accepts none. Use it to [`combine`](#combine) adapters.
 
 **Returns:** an [`Adapter`](#adapter). Its caller has:
