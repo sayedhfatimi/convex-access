@@ -142,6 +142,17 @@ export type SystemAccess<Pol extends Policy> = {
     opts?: SystemOptions,
   ): Promise<{ more: boolean }>;
   /**
+   * Erase an email address: deletes the invitations addressed to it and
+   * replaces it with a pseudonym in their audit entries. Memberships and
+   * grants those invitations produced stay (erase the person with
+   * `redactSubject`). Batched like `deleteScope`.
+   */
+  redactEmail(
+    ctx: SystemCtx,
+    email: string,
+    opts?: SystemOptions,
+  ): Promise<{ more: boolean }>;
+  /**
    * Retention: delete audit entries older than `olderThanMs` (500 per call;
    * call again while `more` is true). Writes no entry of its own.
    */
@@ -499,7 +510,36 @@ Erase a subject. It refuses while they own a scope; otherwise it closes and dele
 **Behaviour:**
 
 - Each call uses its own pseudonym and writes one `subject.redacted` entry when it changed something.
-- `reason` and `metadata` text is not scrubbed, and pending email invitations addressed to the subject are not revoked: revoke them yourself.
+- `reason` and `metadata` text is not scrubbed. Invitations addressed to the subject's email but never accepted are not found by subject: erase them with [`SystemAccess.redactEmail`](#systemaccessredactemail).
+
+**See also:** [Erasure](../audit-and-erasure.md#erasure).
+
+## `SystemAccess.redactEmail`
+
+```ts
+redactEmail(ctx: MutationCtx | ActionCtx, email: string, opts?: SystemOptions): Promise<{ more: boolean }>;
+```
+
+Erase an email address. It deletes every invitation addressed to it, in any state, and replaces the address with a pseudonym in those invitations' audit entries (`metadata.target`). It works in batches of 500 invitations.
+
+**Parameters:**
+
+- `ctx` (`MutationCtx | ActionCtx`), required.
+- `email` (`string`), required. Matched trimmed and lowercased, as email invitations store their target.
+- `opts` ([`SystemOptions`](#systemoptions)), optional.
+
+**Returns:** `Promise<{ more: boolean }>`. While `more` is `true`, call again in a new mutation.
+
+**Errors:**
+
+- `asSystem refuses to run in a signed-in call`: see [`SystemAccess`](#systemaccess). The code is `FORBIDDEN`.
+- `redactEmail needs an email`: `email` is blank. The code is `INVALID`.
+
+**Behaviour:**
+
+- Each call uses its own pseudonym and writes one `subject.redacted` entry when it changed something: the pseudonym as `subject`, `{ email: true, more }` in its metadata. The address is never written.
+- Memberships and grants the invitations produced stay. Erase the person with [`SystemAccess.redactSubject`](#systemaccessredactsubject).
+- Invitations already deleted by `deleteScope` are not found; their entries keep the address.
 
 **See also:** [Erasure](../audit-and-erasure.md#erasure).
 

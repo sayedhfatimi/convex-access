@@ -163,6 +163,17 @@ export type SystemAccess<Pol extends Policy> = {
     opts?: SystemOptions,
   ): Promise<{ more: boolean }>;
   /**
+   * Erase an email address: deletes the invitations addressed to it and
+   * replaces it with a pseudonym in their audit entries. Memberships and
+   * grants those invitations produced stay (erase the person with
+   * `redactSubject`). Batched like `deleteScope`.
+   */
+  redactEmail(
+    ctx: SystemCtx,
+    email: string,
+    opts?: SystemOptions,
+  ): Promise<{ more: boolean }>;
+  /**
    * Retention: delete audit entries older than `olderThanMs` (500 per call;
    * call again while `more` is true). Writes no entry of its own.
    */
@@ -420,6 +431,18 @@ export function systemMethods<Pol extends Policy>(
       }
       return await ctx.runMutation(component.audit.redactSubject, {
         subject,
+        actor,
+        ...audit(o),
+      });
+    },
+
+    async redactEmail(ctx, email, o) {
+      await guard(ctx);
+      if (blank(email)) {
+        throw accessError("INVALID", "redactEmail needs an email");
+      }
+      return await ctx.runMutation(component.audit.redactEmail, {
+        email,
         actor,
         ...audit(o),
       });

@@ -85,6 +85,7 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
   })
     .index("by_token", ["tokenHash"])
+    .index("by_target", ["target"])
     .index("by_scope", ["kind", "scopeId"])
     .index("by_accepted_by", ["acceptedBy"])
     .index("by_created_by", ["createdBySubject"]),

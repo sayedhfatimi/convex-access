@@ -93,6 +93,7 @@ interface SystemMethods<Pol extends Policy> {
   closeGrant<K extends KindOf<Pol>>(ctx: MutationCtx | ActionCtx, scope: ScopeRef<K>, grantId: string, opts?: SystemOptions): Promise<null>;
   deleteScope<K extends KindOf<Pol>>(ctx: MutationCtx | ActionCtx, scope: ScopeRef<K>, opts?: SystemOptions): Promise<{ more: boolean }>;
   redactSubject(ctx: MutationCtx | ActionCtx, subject: string, opts?: SystemOptions): Promise<{ more: boolean }>;
+  redactEmail(ctx: MutationCtx | ActionCtx, email: string, opts?: SystemOptions): Promise<{ more: boolean }>;
   purgeAudit(ctx: MutationCtx | ActionCtx, opts: { olderThanMs: number }): Promise<{ deleted: number; more: boolean }>;
   listGrants<K extends KindOf<Pol>>(ctx: QueryCtx | MutationCtx | ActionCtx, scope: ScopeRef<K>, opts?: { includeClosed?: boolean }): Promise<Grant[]>;
   listAudit<K extends KindOf<Pol>>(ctx: QueryCtx | MutationCtx | ActionCtx, scope: ScopeRef<K>, paginationOpts: PaginationOptions): Promise<PaginationResult<AuditEntry>>;
