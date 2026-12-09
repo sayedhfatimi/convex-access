@@ -19,7 +19,12 @@ export default defineSchema({
     status: v.union(v.literal("draft"), v.literal("published")),
     title: v.string(),
   }).index("by_blog", ["blogId"]),
-  /** The docs' sample app (`readmeExamples.ts`): an org's projects. */
+  /**
+   * The docs' sample app (`readmeExamples.ts`): orgs. A row's `_id` is the
+   * org scope's id, minted by the server, never taken from a client.
+   */
+  orgs: defineTable({ name: v.string() }),
+  /** The docs' sample app: an org's projects. */
   projects: defineTable({
     orgId: v.string(),
     name: v.string(),
