@@ -1,0 +1,202 @@
+# Adapters
+
+Turn the request's sign-in into a caller. Each adapter has its own entry point: `@sayedhfatimi/convex-access/clerk`, `/workos` and `/convex-auth`. `combine` and the types are exported from `@sayedhfatimi/convex-access`. The set-up pages are [Clerk](../get-started/clerk.md), [WorkOS](../get-started/workos.md), [Convex Auth](../get-started/convex-auth.md) and [Write your own adapter](../get-started/write-your-own.md).
+
+## `clerk`
+
+```ts
+export function clerk(opts: { tokenLifetimeMs?: number } = {}): Adapter {
+```
+
+The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ctx` to build; the adapter it returns reads `ctx.auth`.
+
+**Parameters:**
+
+- `opts` (object), default `{}`:
+  - `tokenLifetimeMs` (`number`), default `60_000`. Your JWT template's token lifetime. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open).
+
+**Returns:** an [`Adapter`](#adapter). Its caller has:
+
+- `subject`, and `issuer` with any trailing slash stripped.
+- `sessionId` from the `sid` claim, when present.
+- `email`, and `emailVerified` from Convex's `emailVerified` field or the raw `email_verified` claim (a boolean, or the string `"true"` or `"false"`).
+- `verifiedAt` from `fva` (minutes since each factor was verified): `now − tokenLifetimeMs − m` minutes, where `m` is the smaller non-negative entry. With no `fva`, both entries `-1`, or a malformed claim, there is no `verifiedAt`. An `iat` claim, if a template supplies one, is used in place of `now − tokenLifetimeMs`.
+
+**Behaviour:**
+
+- Whether the `convex` JWT template can carry `fva` is not yet verified. Without it, every `freshWithin` check fails with `REVERIFY`.
+- `null` when signed out, and in an HTTP action without a token.
+
+**See also:** [Clerk set-up](../get-started/clerk.md).
+
+## `workos`
+
+```ts
+export function workos(): Adapter {
+```
+
+The adapter for WorkOS AuthKit, from `@sayedhfatimi/convex-access/workos`.
+
+**Returns:** an [`Adapter`](#adapter). Its caller has `subject`, `issuer` (trailing slash stripped), `sessionId` from `sid`, `email` and `emailVerified` as for [`clerk`](#clerk), and `verifiedAt` from `auth_time` (seconds, turned into milliseconds) when it is a number.
+
+**Behaviour:**
+
+- `auth_time` is the sign-in time, not a re-verification, so `freshWithin` means "signed in within".
+- `null` when signed out, and in an HTTP action without a token.
+
+**See also:** [WorkOS set-up](../get-started/workos.md).
+
+## `convexAuth`
+
+```ts
+export function convexAuth(
+  opts: { component?: ConvexAuthComponent } = {},
+): Adapter {
+```
+
+The adapter for Convex Auth 2.x, from `@sayedhfatimi/convex-access/convex-auth`.
+
+**Parameters:**
+
+- `opts` (object), default `{}`:
+  - `component` ([`ConvexAuthComponent`](#convexauthcomponent)), optional. The Convex Auth component. Defaults to `components.auth`.
+
+**Returns:** an [`Adapter`](#adapter). The token's subject is a session id; the adapter calls the component's `getSession` and uses its `userId` as the caller's subject. The caller has `issuer`, `sessionId` (the session id), and `email` and `emailVerified` when the token carries them. It never has `verifiedAt`.
+
+**Errors:**
+
+- `the convexAuth adapter needs a query, mutation or action context with runQuery`: the context has no `runQuery`. A plain `Error`.
+
+**Behaviour:**
+
+- A session that is gone (signed out, revoked) gives `null`.
+- Errors from the component's query are thrown: a broken component is not "signed out".
+- Every `freshWithin` check fails with `REVERIFY`, and email invitations refuse; use bearer or hook invitations.
+
+**See also:** [Convex Auth set-up](../get-started/convex-auth.md).
+
+## `ConvexAuthComponent`
+
+```ts
+export type ConvexAuthComponent = {
+  public: {
+    getSession: FunctionReference<
+      "query",
+      "internal",
+      { sessionId: string },
+      { userId: string } | null
+    >;
+  };
+};
+```
+
+The slice of the Convex Auth component the adapter calls. Pass `components.auth`.
+
+## `combine`
+
+```ts
+export function combine(...adapters: Adapter[]): Adapter {
+```
+
+Try adapters in order and return the first caller found, or `null`. It needs no `ctx` to build.
+
+**Parameters:**
+
+- `adapters` ([`Adapter[]`](#adapter)), the adapters, in order.
+
+**Returns:** an [`Adapter`](#adapter).
+
+**Behaviour:**
+
+- The built-in adapters don't filter by issuer: each returns a caller for any signed-in token. Wrap each in a check of `caller.issuer` before combining them; see [Moving between providers](../providers/moving-between-providers.md#during-the-move).
+
+## `Adapter`
+
+```ts
+export type Adapter = (ctx: AdapterCtx) => Promise<Caller | null>;
+```
+
+Turns the request's sign-in state into a [`Caller`](#caller), or `null` when signed out. Exported from `@sayedhfatimi/convex-access` and from each adapter's entry point.
+
+**See also:** [Write your own adapter](../get-started/write-your-own.md).
+
+## `AdapterCtx`
+
+```ts
+export type AdapterCtx = {
+  auth: Auth;
+  /** Query, mutation and action contexts' `runQuery` (the action's is the narrowest). */
+  runQuery?: GenericActionCtx<GenericDataModel>["runQuery"];
+};
+```
+
+What an adapter receives: `auth`, and `runQuery` when the context has one.
+
+## `Caller`
+
+```ts
+export type Caller = {
+  /**
+   * The subject access is checked for. From the client this is always the
+   * resolved subject: `resolveSubject`'s result when one is configured.
+   */
+  subject: string;
+  /** The sign-in provider's own subject, when `resolveSubject` replaced it. */
+  providerSubject?: string;
+  issuer: string;
+  verifiedAt?: number;
+  sessionId?: string;
+  email?: string;
+  emailVerified?: boolean;
+};
+```
+
+The signed-in identity behind a request, as the adapter extracted it.
+
+- `subject`: the subject access is checked for. From the client this is always the resolved one: `resolveSubject`'s result when one is configured.
+- `providerSubject`: the provider's own subject, when `resolveSubject` replaced it.
+- `issuer`: the token's issuer, without a trailing slash.
+- `verifiedAt`: when the caller last verified their sign-in, in epoch milliseconds, if the provider says.
+- `sessionId`: the provider's session id, if any.
+- `email`, `emailVerified`: from the token, if present.
+
+## `CallerCtx`
+
+```ts
+export type CallerCtx = RunQueryCtx & { auth: Auth };
+```
+
+A context the caller can be derived from: query, mutation, action or HTTP action. The checks and lists take it.
+
+## `RunQueryCtx`
+
+```ts
+export type RunQueryCtx = Pick<GenericActionCtx<GenericDataModel>, "runQuery">;
+```
+
+Any Convex context that can run a query. [`withCaller`](checks.md#withcaller)'s checks and lists take it.
+
+## `ResolveCtx`
+
+```ts
+export type ResolveCtx = CallerCtx & { db?: unknown };
+```
+
+The context `resolveSubject` receives: the one the method was called with. `db` is there in queries and mutations (cast it to your own `DatabaseReader`); actions have none, so use `runQuery` there.
+
+## `ResolveSubject`
+
+```ts
+export type ResolveSubject = (
+  ctx: ResolveCtx,
+  caller: Caller,
+) => Promise<string | null>;
+```
+
+Maps the provider's subject to the subject memberships are keyed by. Return `null` for "no such user": the request then has no caller.
+
+**Behaviour:**
+
+- **A trust boundary.** The caller acts as whatever subject this returns and inherits every membership, grant and reach that subject holds. Key the lookup on `caller.issuer` and `caller.subject` together: a subject is unique only within its issuer.
+
+**See also:** [`resolveSubject`](access-client.md#resolvesubject), [Moving between providers](../providers/moving-between-providers.md).

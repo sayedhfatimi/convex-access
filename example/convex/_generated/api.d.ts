@@ -15,6 +15,9 @@ import type * as http from "../http.js";
 import type * as orgs from "../orgs.js";
 import type * as posts from "../posts.js";
 import type * as probes from "../probes.js";
+import type * as readmeExamples from "../readmeExamples.js";
+import type * as referenceNames from "../referenceNames.js";
+import type * as referenceSignatures from "../referenceSignatures.js";
 import type * as staff from "../staff.js";
 
 import type {
@@ -31,6 +34,9 @@ declare const fullApi: ApiFromModules<{
   orgs: typeof orgs;
   posts: typeof posts;
   probes: typeof probes;
+  readmeExamples: typeof readmeExamples;
+  referenceNames: typeof referenceNames;
+  referenceSignatures: typeof referenceSignatures;
   staff: typeof staff;
 }>;
 
