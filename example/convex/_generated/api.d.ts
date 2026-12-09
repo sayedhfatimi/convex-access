@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as errorProbe from "../errorProbe.js";
 import type * as probes from "../probes.js";
 
 import type {
@@ -17,6 +18,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  errorProbe: typeof errorProbe;
   probes: typeof probes;
 }>;
 
