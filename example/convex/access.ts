@@ -1,7 +1,9 @@
 import { clerk } from "../../src/adapters/clerk";
 import { defineAccess, definePolicy } from "../../src/client";
-import { components } from "./_generated/api";
-import type { DatabaseReader } from "./_generated/server";
+import { components, internal } from "./_generated/api";
+import { type DatabaseReader, internalMutation } from "./_generated/server";
+
+const DAY = 24 * 60 * 60 * 1000;
 
 /** The example app's policy: staff, customer organisations and an app-wide kind. */
 export const policy = definePolicy({
@@ -131,5 +133,20 @@ export const accessByUser = defineAccess(components.access, {
       )
       .unique();
     return user?._id ?? null;
+  },
+});
+
+/**
+ * Retention: delete audit entries older than 90 days, one batch per run. The
+ * docs' cron (`readmeExamples.ts`) runs it daily.
+ */
+export const purge = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<null> => {
+    const { more } = await access
+      .asSystem("retention", "audit retention")
+      .purgeAudit(ctx, { olderThanMs: 90 * DAY });
+    if (more) await ctx.scheduler.runAfter(0, internal.access.purge, {});
+    return null;
   },
 });

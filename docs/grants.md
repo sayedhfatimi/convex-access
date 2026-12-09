@@ -1,0 +1,118 @@
+# Grants
+
+This page explains time-limited grants: support access, break-glass, and what the scope's owner sees.
+
+## What a grant is
+
+A grant gives a subject a role in a scope for a while. It has a grant kind, a reason and an expiry, and opening, closing, expiring and first use are all audited. Grant kinds are declared in the policy's `grants`:
+
+- `maxDurationMs`: the longest a grant of this kind may last.
+- `issuers`: who may hold one. The default is the scope kind's issuers; list your staff issuer to let staff hold grants in customer scopes.
+- `visibility`: what the scope's owner sees (below).
+
+A grant expires on its own: a check denies it from `expiresAt` onwards, and a scheduled job closes it with a `grant.expired` entry. Nothing expires without an entry.
+
+## Opening and closing
+
+A customer usually opens support access by [invitation](invitations.md#invitations-that-open-a-grant), so the grant reaches a named person. A holder of the grants permission can also open one directly:
+
+```ts
+/** An org admin opens a grant for someone directly. */
+export const openGrant = mutation({
+  args: { orgId: v.string(), subject: v.string(), reason: v.string() },
+  handler: async (ctx, { orgId, subject, reason }) =>
+    await access.openGrant(ctx, access.scope("org", orgId), {
+      subject,
+      role: "viewer",
+      kind: "support",
+      reason,
+      durationMs: DAY,
+    }),
+});
+```
+
+The grant's holder can close it early, as can anyone holding the grants permission with the grant's role within their ceiling:
+
+```ts
+/** End a grant early: its holder, or anyone holding the grants permission. */
+export const closeGrant = mutation({
+  args: { orgId: v.string(), grantId: v.string() },
+  handler: async (ctx, { orgId, grantId }) =>
+    await access.closeGrant(ctx, access.scope("org", orgId), grantId),
+});
+```
+
+Break-glass is usually opened by your own staff tooling, through the system path, with the incident as the reason:
+
+```ts
+/** Break-glass, opened from your staff tooling's internal function. */
+export const openBreakglass = internalMutation({
+  args: { orgId: v.string(), staffSubject: v.string(), incident: v.string() },
+  handler: async (ctx, { orgId, staffSubject, incident }) =>
+    await access
+      .asSystem("breakglass", `Incident ${incident}`)
+      .openGrant(ctx, access.scope("org", orgId), {
+        subject: staffSubject,
+        role: "admin",
+        kind: "breakglass",
+        durationMs: HOUR,
+      }),
+});
+```
+
+## Visibility
+
+Each grant kind sets what the scope's owner sees, in `listGrants` and `listAudit`:
+
+- `"visible"` (the default): the owner sees the grant at once. Support access.
+- `"afterClose"`: the owner sees it once it is closed or expired. Break-glass, told afterwards.
+- `"hidden"`: the owner never sees it. For a grant the law forbids disclosing.
+
+This is the owner's view. A caller who holds the grants (or audit) permission through a role, a grant, a baseline or reach sees everything. The owner gets the owner view when they hold the permission only through the owner flag, or not at all.
+
+```ts
+/** The org's grants; the owner sees the owner view. */
+export const orgGrants = query({
+  args: { orgId: v.string() },
+  handler: async (ctx, { orgId }) =>
+    await access.listGrants(ctx, access.scope("org", orgId)),
+});
+```
+
+## Tag your own log
+
+The audit trail records access changes, not what someone did with their access. Your app keeps its own log of actions; tag each entry with the grant behind it, so the two join:
+
+```ts
+/** Rename a project, tagging your own log with the grant behind the access. */
+export const renameProject = mutation({
+  args: { projectId: v.id("projects"), name: v.string() },
+  handler: async (ctx, { projectId, name }) => {
+    const project = await ctx.db.get(projectId);
+    if (!project) throw new Error("No such project");
+    const result = await access.require(
+      ctx,
+      access.scope("org", project.orgId),
+      "projects.write",
+    );
+    // The first time a grant holder acts in a session, this writes one
+    // `grant.sessionOpened` audit entry.
+    await access.noteGrantSession(ctx, result);
+    await ctx.db.patch(projectId, { name });
+    await ctx.db.insert("activity", {
+      orgId: project.orgId,
+      subject: result.subject ?? "",
+      action: "project.renamed",
+      grantId: result.grantId,
+    });
+    return null;
+  },
+});
+```
+
+`noteGrantSession` writes one `grant.sessionOpened` entry the first time a grant holder acts in a session (by the token's session id). Queries can't write, so call it from a mutation the client fires when the holder first acts. It returns `false` and writes nothing when access did not come from a grant.
+
+## Next steps
+
+- [Staff reach](staff-reach.md): standing staff access, if you want it instead.
+- [Grants reference](reference/grants.md#opengrant).
