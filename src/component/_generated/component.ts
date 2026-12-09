@@ -308,6 +308,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           kind: string;
           scopeId: string;
           state?: "pending" | "accepted" | "revoked" | "expired";
+          view: "owner" | "admin";
         },
         Array<{
           bind: "email" | "bearer" | "hook";

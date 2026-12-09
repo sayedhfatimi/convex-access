@@ -66,6 +66,9 @@ export const SYSTEM_MEMBERS = [
   "deleteScope",
   "redactSubject",
   "purgeAudit",
+  "listGrants",
+  "listAudit",
+  "listAuditForSubject",
 ] as const;
 
 /** Every key of `AccessConfig`, what `defineAccess` takes besides the policy. */
@@ -118,6 +121,9 @@ export const CONTEXTS = {
   "SystemAccess.deleteScope": "mutation or action",
   "SystemAccess.redactSubject": "mutation or action",
   "SystemAccess.purgeAudit": "mutation or action",
+  "SystemAccess.listGrants": "query, mutation or action",
+  "SystemAccess.listAudit": "query, mutation or action",
+  "SystemAccess.listAuditForSubject": "query, mutation or action",
 } as const;
 
 export type Equals<A, B> =

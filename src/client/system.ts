@@ -1,4 +1,4 @@
-import type { Auth } from "convex/server";
+import type { Auth, PaginationOptions, PaginationResult } from "convex/server";
 import { readIdentity } from "../adapters/identity";
 import type {
   GrantKindOf,
@@ -13,10 +13,12 @@ import type { Actor, ScopeRef } from "../shared/types";
 import {
   type AcceptResult,
   type AssignResult,
+  type AuditEntry,
   assertRole,
   type ChangeCtx,
   type Core,
   defined,
+  type Grant,
   grantSpec,
   type Invitation,
   type InviteOptions,
@@ -26,6 +28,7 @@ import {
   resolveScope,
   rolesBelow,
 } from "./admin";
+import type { RunQueryCtx } from "./caller";
 
 /** A context the system path runs in: mutation, action or HTTP action. */
 export type SystemCtx = ChangeCtx & { auth: Auth };
@@ -166,6 +169,27 @@ export type SystemAccess<Pol extends Policy> = {
     ctx: SystemCtx,
     opts: { olderThanMs: number },
   ): Promise<{ deleted: number; more: boolean }>;
+  /** The scope's grants, newest first, at most 200: the admin view (every grant). */
+  listGrants<K extends KindOf<Pol>>(
+    ctx: RunQueryCtx & { auth: Auth },
+    scope: ScopeRef<K>,
+    opts?: { includeClosed?: boolean },
+  ): Promise<Grant[]>;
+  /** The scope's audit trail, newest first: the admin view (every entry). */
+  listAudit<K extends KindOf<Pol>>(
+    ctx: RunQueryCtx & { auth: Auth },
+    scope: ScopeRef<K>,
+    paginationOpts: PaginationOptions,
+  ): Promise<PaginationResult<AuditEntry>>;
+  /**
+   * Every entry about `subject` across scopes, newest first: for a data
+   * subject's access request. The admin view.
+   */
+  listAuditForSubject(
+    ctx: RunQueryCtx & { auth: Auth },
+    subject: string,
+    paginationOpts: PaginationOptions,
+  ): Promise<PaginationResult<AuditEntry>>;
 };
 
 const blank = (s: unknown) => typeof s !== "string" || s.trim() === "";
@@ -188,7 +212,7 @@ export function systemMethods<Pol extends Policy>(
     defined({ reason, metadata: o?.metadata });
 
   /** Refuses inside a signed-in call unless `allowSignedIn` was given. */
-  async function guard(ctx: SystemCtx) {
+  async function guard(ctx: { auth: Auth }) {
     // A throw (an HTTP action without a token) counts as no identity.
     const identity = await readIdentity(ctx.auth);
     if (identity && !allowSignedIn) {
@@ -398,6 +422,37 @@ export function systemMethods<Pol extends Policy>(
       return await ctx.runMutation(component.audit.purge, {
         olderThanMs: o?.olderThanMs,
       });
+    },
+
+    async listGrants(ctx, given, o) {
+      await guard(ctx);
+      const { scope } = resolveScope(compiled, given);
+      return await ctx.runQuery(component.grants.list, {
+        ...ref(scope),
+        view: "admin",
+        includeClosed: o?.includeClosed ?? false,
+      });
+    },
+
+    async listAudit(ctx, given, paginationOpts) {
+      await guard(ctx);
+      const { scope } = resolveScope(compiled, given);
+      return (await ctx.runQuery(component.audit.list, {
+        ...ref(scope),
+        view: "admin",
+        paginationOpts,
+      })) as PaginationResult<AuditEntry>;
+    },
+
+    async listAuditForSubject(ctx, subject, paginationOpts) {
+      await guard(ctx);
+      if (blank(subject)) {
+        throw accessError("INVALID", "listAuditForSubject needs a subject");
+      }
+      return (await ctx.runQuery(component.audit.listForSubject, {
+        subject,
+        paginationOpts,
+      })) as PaginationResult<AuditEntry>;
     },
   };
   return methods;

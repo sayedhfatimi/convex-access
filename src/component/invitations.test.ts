@@ -327,9 +327,9 @@ describe("invitations", () => {
     const states = async (
       state?: "pending" | "accepted" | "revoked" | "expired",
     ) =>
-      (await t.query(api.invitations.list, { ...org, state })).map(
-        (i) => i.state,
-      );
+      (
+        await t.query(api.invitations.list, { ...org, state, view: "admin" })
+      ).map((i) => i.state);
     expect(await states()).toEqual([
       "expired",
       "revoked",
@@ -339,8 +339,51 @@ describe("invitations", () => {
     expect(await states("accepted")).toEqual(["accepted"]);
     expect(await states("expired")).toEqual(["expired"]);
     expect(await states("pending")).toEqual(["pending"]);
-    const all = await t.query(api.invitations.list, org);
+    const all = await t.query(api.invitations.list, { ...org, view: "admin" });
     expect(JSON.stringify(all)).not.toContain("hash-");
+  });
+
+  test("the owner view hides invitations carrying a hidden grant, and afterClose ones until their grant closes", async () => {
+    const t = await setup();
+    const grant = (visibility: "visible" | "afterClose" | "hidden") => ({
+      grantKind: "support",
+      reason: "r",
+      durationMs: HOUR,
+      visibility,
+    });
+    await t.mutation(api.invitations.create, createArgs({ role: "plain" }));
+    await t.mutation(
+      api.invitations.create,
+      createArgs({ role: "visible", grant: grant("visible") }),
+    );
+    await t.mutation(
+      api.invitations.create,
+      createArgs({ role: "hidden", grant: grant("hidden") }),
+    );
+    const late = createArgs({ role: "late", grant: grant("afterClose") });
+    await t.mutation(api.invitations.create, late);
+    const roles = async (view: "owner" | "admin") =>
+      (await t.query(api.invitations.list, { ...org, view }))
+        .map((i) => i.role)
+        .sort();
+    expect(await roles("admin")).toEqual([
+      "hidden",
+      "late",
+      "plain",
+      "visible",
+    ]);
+    expect(await roles("owner")).toEqual(["plain", "visible"]);
+    const opened = await t.mutation(
+      api.invitations.accept,
+      acceptArgs(late.tokenHash),
+    );
+    expect(await roles("owner")).toEqual(["plain", "visible"]);
+    if (opened.outcome !== "grant") throw new Error("expected a grant");
+    await t.mutation(api.grants.close, {
+      grantId: opened.grantId,
+      actor: sys,
+    });
+    expect(await roles("owner")).toEqual(["late", "plain", "visible"]);
   });
 
   test("the audit trail never contains the token hash", async () => {

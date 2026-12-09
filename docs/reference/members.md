@@ -361,17 +361,23 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
     scope: ScopeRef<K>,
     paginationOpts: PaginationOptions,
   ): Promise<PaginationResult<Member>>;
-  /** Invitations of the scope, newest first, at most 200 (invite permission). */
+  /**
+   * Invitations of the scope, newest first, at most 200 (invite permission).
+   * The same sides as `listGrants`: the scope side doesn't see invitations
+   * carrying a `hidden` grant, nor an `afterClose` one until its grant closes.
+   */
   listInvitations<K extends KindOf<Pol>>(
     ctx: Q,
     scope: ScopeRef<K>,
     opts?: { state?: Invitation["state"] },
   ): Promise<Invitation[]>;
   /**
-   * Grants of the scope, newest first, at most 200. A holder of the grants
-   * permission (membership, grant, baseline or reach) sees all of them; the
-   * owner otherwise gets the owner view, which hides `hidden` grants and
-   * `afterClose` ones still open.
+   * Grants of the scope, newest first, at most 200 (grants permission). The
+   * view depends on the side the caller's access comes from: through a grant
+   * or staff reach (the platform side), every grant; through a membership or
+   * a baseline of the scope (the scope side), the owner view, which hides
+   * `hidden` grants and `afterClose` ones still open. The owner always gets
+   * the owner view, even without the permission.
    */
   listGrants<K extends KindOf<Pol>>(
     ctx: Q,

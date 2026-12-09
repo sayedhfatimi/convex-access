@@ -4,7 +4,12 @@ import { accessError } from "../shared/errors.js";
 import { vActor, vGrantVisibility } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import { mutation, query } from "./_generated/server.js";
-import { actorSubjectOf, withAppMetadata, writeAudit } from "./lib/audit.js";
+import {
+  actorSubjectOf,
+  hiddenFromOwner,
+  withAppMetadata,
+  writeAudit,
+} from "./lib/audit.js";
 import { openGrant } from "./lib/grants.js";
 import { changeMemberRole, findMember, insertMember } from "./lib/members.js";
 import { requireScope } from "./lib/scope.js";
@@ -333,20 +338,40 @@ export const revoke = mutation({
 
 /**
  * Newest first, at most 200 read via `by_scope`. The state filter applies after
- * the read: invitations are not on the hot path.
+ * the read: invitations are not on the hot path. `view: "owner"` drops
+ * invitations carrying a `hidden` grant, and an `afterClose` one until the
+ * grant it opened is closed (never accepted: hidden), by the audit owner-view
+ * rule; `"admin"` lists everything.
  */
 export const list = query({
-  args: { kind: v.string(), scopeId: v.string(), state: v.optional(vState) },
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    view: v.union(v.literal("owner"), v.literal("admin")),
+    state: v.optional(vState),
+  },
   returns: v.array(vInvitationView),
-  handler: async (ctx, { kind, scopeId, state }) => {
+  handler: async (ctx, { kind, scopeId, view, state }) => {
     const rows = await ctx.db
       .query("invitations")
       .withIndex("by_scope", (q) => q.eq("kind", kind).eq("scopeId", scopeId))
       .order("desc")
       .take(200);
     const now = Date.now();
-    return rows
-      .map((r) => toView(r, now))
-      .filter((r) => state === undefined || r.state === state);
+    const out = [];
+    for (const r of rows) {
+      if (
+        view === "owner" &&
+        (await hiddenFromOwner(ctx, {
+          invitationId: r._id,
+          grantVisibility: r.grant?.visibility ?? "visible",
+        }))
+      ) {
+        continue;
+      }
+      const shown = toView(r, now);
+      if (state === undefined || shown.state === state) out.push(shown);
+    }
+    return out;
   },
 });

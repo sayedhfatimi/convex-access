@@ -17,7 +17,7 @@ Calling `components.access.*` directly is not a supported API. The component's o
 
 ## Which context each method takes
 
-Each method of `Access` takes a Convex `ctx` as its first argument, except `scope`, `verifiedCaller`, `withCaller` and `asSystem`. A method that reads accepts a query, mutation or action `ctx`; a method that changes something accepts a mutation or action `ctx`. Every method of `SystemAccess`, the object `asSystem` returns, changes something. An HTTP action's `ctx` counts as an action `ctx`.
+Each method of `Access` takes a Convex `ctx` as its first argument, except `scope`, `verifiedCaller`, `withCaller` and `asSystem`. A method that reads accepts a query, mutation or action `ctx`; a method that changes something accepts a mutation or action `ctx`. The methods of `SystemAccess`, the object `asSystem` returns, change something, except its three lists. An HTTP action's `ctx` counts as an action `ctx`.
 
 | Method                             | Context it accepts        |
 | ---------------------------------- | ------------------------- |
@@ -61,6 +61,9 @@ Each method of `Access` takes a Convex `ctx` as its first argument, except `scop
 | `SystemAccess.deleteScope`         | mutation or action        |
 | `SystemAccess.redactSubject`       | mutation or action        |
 | `SystemAccess.purgeAudit`          | mutation or action        |
+| `SystemAccess.listGrants`          | query, mutation or action |
+| `SystemAccess.listAudit`           | query, mutation or action |
+| `SystemAccess.listAuditForSubject` | query, mutation or action |
 
 The `ctx` types in the signatures (`QueryCtx`, `MutationCtx` and `ActionCtx`) are not exported by the package. Import them from your app's own `./_generated/server`. The real parameter types are structural ([`CallerCtx`](adapters.md#callerctx), [`ChangeCtx`](members.md#changectx), [`SystemCtx`](system.md#systemctx)), so a `ctx` you narrowed yourself works as long as it has `auth`, `runQuery` and, for changes, `runMutation`.
 
