@@ -12,6 +12,7 @@ import type * as access from "../access.js";
 import type * as checksProbe from "../checksProbe.js";
 import type * as errorProbe from "../errorProbe.js";
 import type * as http from "../http.js";
+import type * as livetest from "../livetest.js";
 import type * as orgs from "../orgs.js";
 import type * as posts from "../posts.js";
 import type * as probes from "../probes.js";
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   checksProbe: typeof checksProbe;
   errorProbe: typeof errorProbe;
   http: typeof http;
+  livetest: typeof livetest;
   orgs: typeof orgs;
   posts: typeof posts;
   probes: typeof probes;
