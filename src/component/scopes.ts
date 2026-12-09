@@ -3,6 +3,9 @@ import { accessError } from "../shared/errors.js";
 import { vActor } from "../shared/validators.js";
 import { mutation } from "./_generated/server.js";
 import { writeAudit } from "./lib/audit.js";
+import { phase, runPhases } from "./lib/batch.js";
+import { closeGrant } from "./lib/grants.js";
+import { requireScope } from "./lib/scope.js";
 
 /** Create a scope, and its owner in the same mutation when one is given. */
 export const create = mutation({
@@ -46,5 +49,76 @@ export const create = mutation({
       role: owner?.role,
     });
     return null;
+  },
+});
+
+/**
+ * Delete a scope [D8]: its memberships and invitations, its grants (open ones
+ * are closed first with `scopeDeleted`, cancelling expiry jobs), then the scope
+ * row once nothing remains. Audit entries stay. At most 500 rows per call:
+ * call again while `more` is true. Every call that changed something writes
+ * one `scope.deleted` entry with `{ more }` in its metadata.
+ */
+export const remove = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.object({ more: v.boolean() }),
+  handler: async (ctx, { kind, scopeId, actor, reason }) => {
+    const scope = await requireScope(ctx, kind, scopeId);
+    const { changed: done, more } = await runPhases([
+      phase(
+        (n) =>
+          ctx.db
+            .query("memberships")
+            .withIndex("by_scope", (q) =>
+              q.eq("kind", kind).eq("scopeId", scopeId),
+            )
+            .take(n),
+        (m) => ctx.db.delete(m._id),
+      ),
+      phase(
+        (n) =>
+          ctx.db
+            .query("invitations")
+            .withIndex("by_scope", (q) =>
+              q.eq("kind", kind).eq("scopeId", scopeId),
+            )
+            .take(n),
+        (i) => ctx.db.delete(i._id),
+      ),
+      phase(
+        (n) =>
+          ctx.db
+            .query("grants")
+            .withIndex("by_scope", (q) =>
+              q.eq("kind", kind).eq("scopeId", scopeId),
+            )
+            .take(n),
+        async (grant) => {
+          await closeGrant(ctx, grant, actor, "scopeDeleted", reason);
+          await ctx.db.delete(grant._id);
+        },
+      ),
+    ]);
+    let changed = done;
+    if (!more) {
+      await ctx.db.delete(scope._id);
+      changed++;
+    }
+    if (changed > 0) {
+      await writeAudit(ctx, {
+        actor,
+        action: "scope.deleted",
+        kind,
+        scopeId,
+        reason,
+        metadata: { more },
+      });
+    }
+    return { more };
   },
 });

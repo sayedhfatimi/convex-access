@@ -77,7 +77,8 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
   })
     .index("by_token", ["tokenHash"])
-    .index("by_scope", ["kind", "scopeId"]),
+    .index("by_scope", ["kind", "scopeId"])
+    .index("by_accepted_by", ["acceptedBy"]),
 
   audit: defineTable({
     at: v.number(),
@@ -87,6 +88,8 @@ export default defineSchema({
     kind: v.string(),
     scopeId: v.string(),
     subject: v.optional(v.string()),
+    /** A second subject the entry names (the previous owner on a transfer). */
+    relatedSubject: v.optional(v.string()),
     role: v.optional(v.string()),
     grantId: v.optional(v.id("grants")),
     invitationId: v.optional(v.id("invitations")),
@@ -96,5 +99,6 @@ export default defineSchema({
     .index("by_scope_at", ["kind", "scopeId", "at"])
     .index("by_at", ["at"])
     .index("by_subject", ["subject"])
-    .index("by_actor_subject", ["actorSubject"]),
+    .index("by_actor_subject", ["actorSubject"])
+    .index("by_related_subject", ["relatedSubject"]),
 });

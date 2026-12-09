@@ -305,6 +305,7 @@ export const transferOwnership = mutation({
       subject: to,
       role: target.role,
       reason,
+      relatedSubject: current?.subject,
       metadata: { from: current?.subject ?? null },
     });
     return null;

@@ -1,0 +1,356 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api } from "./_generated/api.js";
+import schema from "./schema.js";
+
+const modules = import.meta.glob("./**/*.*s");
+const make = () => convexTest(schema, modules);
+const sys = { type: "system", name: "test" } as const;
+const user = (subject: string) =>
+  ({ type: "user", subject, issuer: "https://idp" }) as const;
+const org = { kind: "org", scopeId: "acme" };
+
+async function setup() {
+  const t = make();
+  await t.mutation(api.scopes.create, {
+    ...org,
+    owner: { subject: "alice", role: "admin" },
+    actor: sys,
+  });
+  return t;
+}
+
+const auditOf = (t: ReturnType<typeof make>, action?: string) =>
+  t.run(async (ctx) =>
+    (await ctx.db.query("audit").collect()).filter(
+      (a) => action === undefined || a.action === action,
+    ),
+  );
+
+const grant = (t: ReturnType<typeof make>, subject: string, over = {}) =>
+  t.mutation(api.grants.open, {
+    ...org,
+    subject,
+    role: "support",
+    grantKind: "support",
+    reason: "ticket 42",
+    visibility: "visible" as const,
+    expiresAt: Date.now() + 3_600_000,
+    actor: user("alice"),
+    ...over,
+  });
+
+async function code(p: Promise<unknown>) {
+  try {
+    await p;
+  } catch (e) {
+    return (e as { data?: { code?: string } }).data?.code;
+  }
+  return undefined;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("audit queries", () => {
+  test("list is newest first and paginated; listForSubject filters", async () => {
+    const t = await setup();
+    for (const s of ["bob", "carol", "bob"]) {
+      vi.advanceTimersByTime(10);
+      await t.mutation(api.members.assign, {
+        ...org,
+        subject: s,
+        role: "editor",
+        actor: sys,
+      });
+    }
+    const first = await t.query(api.audit.list, {
+      ...org,
+      paginationOpts: { numItems: 2, cursor: null },
+    });
+    expect(first.page).toHaveLength(2);
+    expect(first.page[0]?.at).toBeGreaterThanOrEqual(first.page[1]?.at ?? 0);
+    expect(first.isDone).toBe(false);
+    const bob = await t.query(api.audit.listForSubject, {
+      subject: "bob",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(bob.page.length).toBeGreaterThan(0);
+    expect(bob.page.every((a) => a.subject === "bob")).toBe(true);
+  });
+});
+
+describe("audit.purge", () => {
+  test("purge deletes only entries older than the cut-off and reports more", async () => {
+    const t = await setup();
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(1000);
+      await t.mutation(api.members.assign, {
+        ...org,
+        subject: `u${i}`,
+        role: "editor",
+        actor: sys,
+      });
+    }
+    const all = (await auditOf(t)).length;
+    vi.advanceTimersByTime(10_000);
+    const res = await t.mutation(api.audit.purge, { olderThanMs: 11_500 });
+    // Entries at +0, +1000, +2000, +3000: now is +13000, cut-off +1500.
+    expect(res).toEqual({ deleted: 2, more: false });
+    expect(await auditOf(t)).toHaveLength(all - 2);
+    // Purge writes no audit entry of its own.
+    expect(await auditOf(t, "subject.redacted")).toHaveLength(0);
+  });
+
+  test("purge works in batches of 500 and says more", async () => {
+    const t = make();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 501; i++) {
+        await ctx.db.insert("audit", {
+          at: i,
+          actor: sys,
+          action: "scope.created",
+          kind: "org",
+          scopeId: `s${i}`,
+        });
+      }
+    });
+    expect(await t.mutation(api.audit.purge, { olderThanMs: 0 })).toEqual({
+      deleted: 500,
+      more: true,
+    });
+    expect(await t.mutation(api.audit.purge, { olderThanMs: 0 })).toEqual({
+      deleted: 1,
+      more: false,
+    });
+  });
+});
+
+describe("audit.redactSubject", () => {
+  test("refuses an owner and names the scope", async () => {
+    const t = await setup();
+    const err = await t
+      .mutation(api.audit.redactSubject, { subject: "alice", actor: sys })
+      .catch((e) => e as { data?: { code?: string; message?: string } });
+    expect((err as { data: { code: string } }).data.code).toBe("CONFLICT");
+    expect(JSON.stringify((err as { data: unknown }).data)).toContain(
+      "org/acme",
+    );
+    expect(await auditOf(t, "subject.redacted")).toHaveLength(0);
+  });
+
+  test("pseudonymises entries as actor and subject, removes memberships and closes grants", async () => {
+    const t = await setup();
+    await t.mutation(api.scopes.create, {
+      kind: "org",
+      scopeId: "other",
+      owner: { subject: "zed", role: "admin" },
+      actor: sys,
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "editor",
+      actor: user("alice"),
+    });
+    await t.mutation(api.members.assign, {
+      kind: "org",
+      scopeId: "other",
+      subject: "bob",
+      role: "editor",
+      actor: user("bob"),
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "carol",
+      role: "editor",
+      actor: user("bob"),
+    });
+    // bob owned acme for a while: the "from" of a transfer names him.
+    await t.mutation(api.members.transferOwnership, {
+      ...org,
+      to: "bob",
+      actor: user("alice"),
+    });
+    await t.mutation(api.members.transferOwnership, {
+      ...org,
+      to: "carol",
+      actor: user("bob"),
+    });
+    const g = await grant(t, "bob");
+    const inv = await t.mutation(api.invitations.create, {
+      ...org,
+      role: "editor",
+      target: "x@example.com",
+      bind: "bearer",
+      tokenHash: "hash-1",
+      expiresAt: Date.now() + 60_000,
+      actor: user("alice"),
+    });
+    expect(inv).toBeDefined();
+
+    const res = await t.mutation(api.audit.redactSubject, {
+      subject: "bob",
+      actor: sys,
+    });
+    expect(res).toEqual({ more: false });
+
+    const state = await t.run(async (ctx) => ({
+      members: await ctx.db
+        .query("memberships")
+        .withIndex("by_subject", (q) => q.eq("subject", "bob"))
+        .collect(),
+      grant: await ctx.db.get(g),
+      audit: await ctx.db.query("audit").collect(),
+    }));
+    expect(state.members).toEqual([]);
+    expect(state.grant?.closedAt).toBeDefined();
+    expect(state.grant?.closeReason).toBe("redacted");
+    const [done] = await auditOf(t, "subject.redacted");
+    expect(done?.subject).toMatch(/^redacted:/);
+    // Nothing anywhere in the audit table carries the original subject.
+    for (const row of state.audit) {
+      expect(JSON.stringify(row)).not.toContain('"bob"');
+    }
+    expect(JSON.stringify(state.grant)).not.toContain('"bob"');
+    // One pseudonym for this call, used consistently.
+    const pseudonyms = new Set(
+      state.audit.flatMap(
+        (r) => JSON.stringify(r).match(/redacted:[\w-]+/g) ?? [],
+      ),
+    );
+    expect(pseudonyms.size).toBe(1);
+    // Others' entries stay.
+    expect(state.audit.some((r) => r.subject === "carol")).toBe(true);
+  });
+
+  test("removes invitations the subject accepted", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("invitations", {
+        kind: "org",
+        scopeId: "acme",
+        role: "editor",
+        target: "bob",
+        bind: "bearer",
+        tokenHash: "h",
+        createdBy: sys,
+        createdAt: 1,
+        expiresAt: 2,
+        acceptedBy: "bob",
+        acceptedAt: 1,
+      });
+    });
+    await t.mutation(api.audit.redactSubject, { subject: "bob", actor: sys });
+    expect(await t.run((ctx) => ctx.db.query("invitations").collect())).toEqual(
+      [],
+    );
+  });
+
+  test("works in batches: more is true until finished, closing entry per call", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 600; i++) {
+        await ctx.db.insert("audit", {
+          at: i,
+          actor: sys,
+          action: "member.assigned",
+          kind: "org",
+          scopeId: "acme",
+          subject: "bob",
+        });
+      }
+    });
+    expect(
+      await t.mutation(api.audit.redactSubject, { subject: "bob", actor: sys }),
+    ).toEqual({ more: true });
+    expect(
+      await t.mutation(api.audit.redactSubject, { subject: "bob", actor: sys }),
+    ).toEqual({ more: false });
+    const rows = await auditOf(t);
+    expect(rows.some((r) => JSON.stringify(r).includes('"bob"'))).toBe(false);
+    expect(await auditOf(t, "subject.redacted")).toHaveLength(2);
+    // Nothing left: a further call changes nothing and writes nothing.
+    expect(
+      await t.mutation(api.audit.redactSubject, { subject: "bob", actor: sys }),
+    ).toEqual({ more: false });
+    expect(await auditOf(t, "subject.redacted")).toHaveLength(2);
+  });
+});
+
+describe("scopes.remove", () => {
+  test("keeps its audit entries, removes rows, closes grants", async () => {
+    const t = await setup();
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "editor",
+      actor: sys,
+    });
+    const g = await grant(t, "carol");
+    const before = (await auditOf(t)).length;
+    expect(
+      await t.mutation(api.scopes.remove, {
+        ...org,
+        actor: sys,
+        reason: "gone",
+      }),
+    ).toEqual({ more: false });
+    const state = await t.run(async (ctx) => ({
+      scopes: await ctx.db.query("scopes").collect(),
+      members: await ctx.db.query("memberships").collect(),
+      grants: await ctx.db.query("grants").collect(),
+      job: await ctx.db.system.query("_scheduled_functions").collect(),
+    }));
+    expect(state.scopes).toEqual([]);
+    expect(state.members).toEqual([]);
+    expect(state.grants).toEqual([]);
+    expect(state.job.every((j) => j.state.kind !== "pending")).toBe(true);
+    const rows = await auditOf(t);
+    expect(rows.length).toBe(before + 2); // grant.closed + scope.deleted
+    expect(await auditOf(t, "scope.created")).toHaveLength(1);
+    const closed = await auditOf(t, "grant.closed");
+    expect(closed[0]?.metadata).toEqual({ closeReason: "scopeDeleted" });
+    expect(closed[0]?.grantId).toBe(g);
+    expect(await auditOf(t, "scope.deleted")).toHaveLength(1);
+    expect(
+      await code(t.mutation(api.scopes.remove, { ...org, actor: sys })),
+    ).toBe("NOT_FOUND");
+  });
+
+  test("batches and keeps the scope until nothing remains", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 600; i++) {
+        await ctx.db.insert("memberships", {
+          kind: "org",
+          scopeId: "acme",
+          subject: `u${i}`,
+          role: "viewer",
+          isOwner: false,
+          grantedBy: sys,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+      }
+    });
+    expect(await t.mutation(api.scopes.remove, { ...org, actor: sys })).toEqual(
+      { more: true },
+    );
+    expect(await t.run((ctx) => ctx.db.query("scopes").collect())).toHaveLength(
+      1,
+    );
+    expect(await t.mutation(api.scopes.remove, { ...org, actor: sys })).toEqual(
+      { more: false },
+    );
+    expect(await t.run((ctx) => ctx.db.query("scopes").collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("memberships").collect())).toEqual(
+      [],
+    );
+  });
+});

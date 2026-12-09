@@ -23,6 +23,68 @@ import type { FunctionReference } from "convex/server";
  */
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
+    audit: {
+      list: FunctionReference<
+        "query",
+        "internal",
+        {
+          kind: string;
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          scopeId: string;
+        },
+        any,
+        Name
+      >;
+      listForSubject: FunctionReference<
+        "query",
+        "internal",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          subject: string;
+        },
+        any,
+        Name
+      >;
+      purge: FunctionReference<
+        "mutation",
+        "internal",
+        { olderThanMs: number },
+        { deleted: number; more: boolean },
+        Name
+      >;
+      redactSubject: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          subject: string;
+        },
+        { more: boolean },
+        Name
+      >;
+    };
     grants: {
       close: FunctionReference<
         "mutation",
@@ -491,6 +553,26 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           scopeId: string;
         },
         null,
+        Name
+      >;
+      remove: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          kind: string;
+          reason?: string;
+          scopeId: string;
+        },
+        { more: boolean },
         Name
       >;
     };
