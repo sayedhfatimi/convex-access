@@ -19,7 +19,7 @@ Set up Clerk with Convex first, as [Convex's Clerk guide](https://docs.convex.de
 
 An email invitation is accepted only by a caller whose verified email matches. A token without `email_verified` refuses every email invitation, even for a user whose email Clerk has verified.
 
-Your `convex` JWT template must carry the claim. In the Clerk dashboard, open **JWT templates → convex** and check its claims include both of these, adding them if not:
+Create the `convex` JWT template from Clerk's **Convex** preset (**JWT templates → New template → Convex**). The preset carries `email` and `email_verified`, which email invitations need, alongside the profile claims. If you write your own template, or edit the preset, keep at least these claims:
 
 ```json
 {
@@ -35,7 +35,7 @@ The adapter reads Convex's `emailVerified` field, and falls back to the raw `ema
 
 `freshWithin` asks for a recent sign-in, for example before an ownership transfer. Clerk records when each factor was last verified in the `fva` claim (minutes ago, for the first and second factor). The adapter turns it into `verifiedAt`.
 
-**A JWT template can't carry `fva`.** Clerk has no shortcode for it: `{{session.fva}}` is not one, and Clerk emits it as the literal string. And `iat`, which a template token does carry, doesn't reach `ctx.auth.getUserIdentity()`. So a caller signed in through the `convex` template has no `verifiedAt`, and every `freshWithin` check fails with `REVERIFY`. It fails closed, never open.
+**A JWT template can't carry `fva`.** Clerk has no shortcode for it: `{{session.fva}}` is not one, and Clerk emits it as the literal string. And `iat`, which a template token does carry, doesn't reach `ctx.auth.getUserIdentity()`. So a caller signed in through the `convex` template, preset or custom, has no `verifiedAt`, and every `freshWithin` check fails with `REVERIFY`. It fails closed, never open.
 
 If you don't use `freshWithin`, keep the `convex` template and skip the rest of this section.
 
