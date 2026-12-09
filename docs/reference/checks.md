@@ -23,7 +23,7 @@ Throw unless the caller passes `check` in `scope`, and return how access was giv
 **Errors:** each is a `ConvexError` with `data.code` and `data.message`.
 
 - `Sign in to continue`: there is no caller, and no `anonymous` baseline role passes the check. The code is `UNAUTHENTICATED`.
-- `Verify your sign-in again to continue`: `freshWithin` is set and the caller's `verifiedAt` is missing or older. The code is `REVERIFY`.
+- `Verify your sign-in again to continue`: `freshWithin` is set and the caller's `verifiedAt` is missing, older, not a finite number, or more than a minute in the future. The code is `REVERIFY`.
 - `Not allowed`: any other denial. The code is `FORBIDDEN`. The message never says whether the issuer, the role or the scope was wrong.
 - `A check is a permission name or { atLeast }`: `check` is neither. The code is `INVALID`.
 - `Unknown scope kind`: the scope's kind is not in the policy. The code is `INVALID`.
@@ -133,7 +133,7 @@ What a passing [`require`](#require) returns. It never carries a rank.
 - `subject`: the subject access was checked for. Use it for anything you store about the caller.
 - `role`: the role of the source that gave access; for reach, the caller's staff role.
 - `isOwner`: whether the caller owns the scope.
-- `via`: how access was given; see [`Via`](#via).
+- `via`: how access was given; see [`Via`](#via). When several sources pass, the caller's own (membership, grant, baseline) win over reach, and among them the highest rank, ties in that order. Reach is reported only when no own source passes.
 - `grantId`: the grant behind the access, when `via` is `"grant"`. Pass the result to [`noteGrantSession`](grants.md#notegrantsession) and tag your own log entries with it.
 
 ## `Permissions`

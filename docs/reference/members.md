@@ -187,7 +187,7 @@ Move the owner flag to another member. Owner only; staff reach never can. It wor
 - `Sign in to continue`: no caller. The code is `UNAUTHENTICATED`.
 - `" has no owner`: the kind is not owned. The message reads `Scope kind "<kind>" has no owner`. The code is `INVALID`.
 - `Not allowed`: the caller is not the owner. The code is `FORBIDDEN`.
-- `Verify your sign-in again to continue`: `freshWithin` is set and the owner's `verifiedAt` is missing or older. The code is `REVERIFY`.
+- `Verify your sign-in again to continue`: `freshWithin` is set and the owner's `verifiedAt` is missing, older, not a finite number, or more than a minute in the future (the same rule as [`require`](checks.md#require)). The code is `REVERIFY`.
 - `is not a member of`: `to` is not a member. The code is `CONFLICT`.
 - `is suspended and cannot own`: `to` is suspended. The code is `CONFLICT`.
 
