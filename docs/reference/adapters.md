@@ -15,7 +15,7 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 **Parameters:**
 
 - `opts` (object), default `{}`:
-  - `tokenLifetimeMs` (`number`), default `60_000`. Your JWT template's token lifetime. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open). `clerk()` throws unless it is a finite number, zero or more.
+  - `tokenLifetimeMs` (`number`), default `60_000`, the lifetime of Clerk's session token. The age of the token that carries `fva`. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open). `clerk()` throws unless it is a finite number, zero or more.
   - `issuers` (`readonly string[]`), optional. When set, the adapter returns `null` for a token whose issuer (trailing slash ignored) is not listed. An empty list accepts none. Use it to [`combine`](#combine) adapters. Throws `clerk(): issuers ...` when an issuer is empty or looks built from an unset environment variable (it starts with `undefined` or `null`, or has such a segment).
 
 **Returns:** an [`Adapter`](#adapter). Its caller has:
@@ -23,11 +23,11 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 - `subject`, and `issuer` with any trailing slash stripped.
 - `sessionId` from the `sid` claim, when present.
 - `email`, and `emailVerified` from Convex's `emailVerified` field or the raw `email_verified` claim (a boolean, or the string `"true"` or `"false"`).
-- `verifiedAt` from `fva` (minutes since each factor was verified): `now − tokenLifetimeMs − m` minutes, where `m` is the smaller non-negative entry. With no `fva`, both entries `-1`, or a malformed claim, there is no `verifiedAt`. An `iat` claim, if a template supplies one, is used in place of `now − tokenLifetimeMs`.
+- `verifiedAt` from `fva` (minutes since each factor was verified): `now − tokenLifetimeMs − m` minutes, where `m` is the smaller non-negative entry. With no `fva`, both entries `-1`, or a malformed claim, there is no `verifiedAt`. An `iat` claim, if Convex ever passes one through, is used in place of `now − tokenLifetimeMs`.
 
 **Behaviour:**
 
-- Whether the `convex` JWT template can carry `fva` is not yet verified. Without it, every `freshWithin` check fails with `REVERIFY`.
+- A JWT template can't carry `fva` (Clerk has no shortcode for it), and `iat` doesn't reach `getUserIdentity()`. So a caller signed in through the `convex` template has no `verifiedAt`, and every `freshWithin` check fails with `REVERIFY`. Step-up needs Clerk's session token; see [Clerk set-up](../get-started/clerk.md#step-up-freshwithin-needs-fva).
 - `null` when signed out, and in an HTTP action without a token.
 
 **See also:** [Clerk set-up](../get-started/clerk.md).

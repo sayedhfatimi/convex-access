@@ -14,16 +14,19 @@ export type { Adapter } from "./types.js";
 const MINUTE_MS = 60_000;
 
 /**
- * Adapter for Clerk. Add `fva` (and `sid`) to your Convex JWT template as
- * claims so step-up checks (`freshWithin`) have a verification time.
- * Email-bound invitations need `email_verified` in your JWT template.
+ * Adapter for Clerk. Email-bound invitations need `email_verified` in the
+ * token (add it to your `convex` JWT template). Step-up checks
+ * (`freshWithin`) need the `fva` claim, which only Clerk's session token
+ * carries: a JWT template can't (Clerk has no shortcode for it), so through
+ * a template every `freshWithin` check fails closed with `REVERIFY`.
  *
  * Convex's `getUserIdentity()` does not return `iat`, so the verification time
  * is `now - tokenLifetimeMs - m minutes`, where `m` is the smaller
- * non-negative entry of `fva`. Set `tokenLifetimeMs` to your JWT template's
- * lifetime or longer: a longer assumed lifetime makes verification look
- * older and fails closed, a shorter one fails open. Defaults to 60 seconds,
- * Clerk's default token lifetime. A negative or non-finite value throws.
+ * non-negative entry of `fva`. Set `tokenLifetimeMs` to the lifetime of the
+ * token that carries `fva`, or longer: a longer assumed lifetime makes
+ * verification look older and fails closed, a shorter one fails open.
+ * Defaults to 60 seconds, the lifetime of Clerk's session token. A negative
+ * or non-finite value throws.
  *
  * With `issuers`, the adapter answers only for tokens from those issuers and
  * returns `null` for any other, so `combine` can pick an adapter by issuer.

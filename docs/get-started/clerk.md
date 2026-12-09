@@ -13,16 +13,17 @@ Set up Clerk with Convex first, as [Convex's Clerk guide](https://docs.convex.de
 - `subject` and `issuer` from the token. The issuer is your Clerk Frontend API URL, such as `https://clerk.example.com` or `https://your-app.clerk.accounts.dev`. List it in the `issuers` of every kind your users hold roles in. If staff and customers sign in through two Clerk applications, each has its own issuer: list the staff one on the staff kind and the customer one on the customer kinds.
 - `sessionId` from the `sid` claim, when the token carries it. [`noteGrantSession`](../grants.md#tag-your-own-log) uses it to tell sessions apart.
 - `email` and `emailVerified`, for [email invitations](../invitations.md).
-- `verifiedAt` from the `fva` claim, for step-up.
+- `verifiedAt` from the `fva` claim, for step-up. Only Clerk's session token carries `fva`; see [Step-up](#step-up-freshwithin-needs-fva).
 
 ## Email invitations need `email_verified`
 
-An email invitation is accepted only by a caller whose verified email matches. A token without `email_verified` refuses every email invitation.
+An email invitation is accepted only by a caller whose verified email matches. A token without `email_verified` refuses every email invitation, even for a user whose email Clerk has verified.
 
-Check that your `convex` JWT template carries the claim, and add it if not:
+Your `convex` JWT template must carry the claim. In the Clerk dashboard, open **JWT templates → convex** and check its claims include both of these, adding them if not:
 
 ```json
 {
+  "aud": "convex",
   "email": "{{user.primary_email_address}}",
   "email_verified": "{{user.email_verified}}"
 }
@@ -34,12 +35,20 @@ The adapter reads Convex's `emailVerified` field, and falls back to the raw `ema
 
 `freshWithin` asks for a recent sign-in, for example before an ownership transfer. Clerk records when each factor was last verified in the `fva` claim (minutes ago, for the first and second factor). The adapter turns it into `verifiedAt`.
 
-Status: `fva` is a default claim of Clerk's session token, but whether the `convex` JWT template can carry it is **not yet verified**. Until you have checked that your tokens carry `fva`, assume they don't. Without it a caller has no `verifiedAt`, so every `freshWithin` check fails with `REVERIFY`. It fails closed, never open.
+**A JWT template can't carry `fva`.** Clerk has no shortcode for it: `{{session.fva}}` is not one, and Clerk emits it as the literal string. And `iat`, which a template token does carry, doesn't reach `ctx.auth.getUserIdentity()`. So a caller signed in through the `convex` template has no `verifiedAt`, and every `freshWithin` check fails with `REVERIFY`. It fails closed, never open.
 
-`fva` counts minutes back from when the token was issued, but `iat` does not reach `ctx.auth.getUserIdentity()`. So the adapter dates `fva` from `now − tokenLifetimeMs`, which defaults to 60 seconds, Clerk's default token lifetime. Set `tokenLifetimeMs` to your JWT template's lifetime or longer:
+If you don't use `freshWithin`, keep the `convex` template and skip the rest of this section.
+
+To use step-up, send Clerk's **session token** to Convex instead of a template token. The session token carries `fva` and `sid` by default:
+
+1. **Convex:** in `convex/auth.config.ts`, accept the session token with a `customJwt` provider: `issuer` is your Clerk Frontend API URL, `jwks` is that URL followed by `/.well-known/jwks.json`, `algorithm` is `"RS256"`, and there is no `applicationID`, because the session token has no `aud` claim.
+2. **Client:** give `ConvexProviderWithClerk` a `useAuth` that wraps Clerk's and whose `getToken` drops the `template` option it is called with, so Clerk returns the session token.
+3. **Email invitations:** the session token carries no email by default. In the Clerk dashboard, under **Sessions → Customize session token**, add the same `email` and `email_verified` claims as above.
+
+`fva` counts minutes back from when the token was issued, but `iat` does not reach `getUserIdentity()`. So the adapter dates `fva` from `now − tokenLifetimeMs`. The default, 60 seconds, is the lifetime of Clerk's session token, so leave it unless your tokens live longer. A longer value is always safe:
 
 ```ts
-/** Clerk with a 5 minute JWT template lifetime. */
+/** Clerk, dating `fva` as if tokens live up to 5 minutes. */
 export const accessWithStepUp = defineAccess(components.access, {
   ...policy,
   adapter: clerk({ tokenLifetimeMs: 5 * 60 * 1000 }),
