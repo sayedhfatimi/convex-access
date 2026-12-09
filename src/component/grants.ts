@@ -121,6 +121,7 @@ export const markSession = mutation({
       subject: grant.subject,
       role: grant.role,
       grantId,
+      grantVisibility: grant.visibility,
       metadata: { sessionKey },
     });
     return true;

@@ -1,7 +1,7 @@
 import type { Actor } from "../../shared/types.js";
 import type { Doc } from "../_generated/dataModel.js";
 import type { MutationCtx, QueryCtx } from "../_generated/server.js";
-import { writeAudit } from "./audit.js";
+import { actorSubjectOf, writeAudit } from "./audit.js";
 
 export async function findMember(
   ctx: QueryCtx,
@@ -37,6 +37,7 @@ export async function insertMember(ctx: MutationCtx, a: Target) {
     role: a.role,
     isOwner: false,
     grantedBy: a.actor,
+    grantedBySubject: actorSubjectOf(a.actor),
     createdAt: now,
     updatedAt: now,
   });
@@ -64,6 +65,7 @@ export async function changeMemberRole(
   await ctx.db.patch(existing._id, {
     role: a.role,
     grantedBy: a.actor,
+    grantedBySubject: actorSubjectOf(a.actor),
     updatedAt: Date.now(),
   });
   await writeAudit(ctx, {

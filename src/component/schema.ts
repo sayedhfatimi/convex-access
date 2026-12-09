@@ -16,10 +16,12 @@ export default defineSchema({
     role: v.string(),
     isOwner: v.boolean(),
     grantedBy: vActor,
+    grantedBySubject: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
     suspendedAt: v.optional(v.number()),
   })
+    .index("by_granted_by", ["grantedBySubject"])
     .index("by_scope_subject", ["kind", "scopeId", "subject"])
     .index("by_scope", ["kind", "scopeId"])
     .index("by_scope_owner", ["kind", "scopeId", "isOwner"])
@@ -34,10 +36,12 @@ export default defineSchema({
     reason: v.string(),
     visibility: vGrantVisibility,
     openedBy: vActor,
+    openedBySubject: v.optional(v.string()),
     openedAt: v.number(),
     expiresAt: v.number(),
     closedAt: v.optional(v.number()),
     closedBy: v.optional(vActor),
+    closedBySubject: v.optional(v.string()),
     closeReason: v.optional(
       v.union(
         v.literal("revoked"),
@@ -52,7 +56,9 @@ export default defineSchema({
     .index("by_scope_subject_open", ["kind", "scopeId", "subject", "closedAt"])
     .index("by_scope_open", ["kind", "scopeId", "closedAt"])
     .index("by_scope", ["kind", "scopeId"])
-    .index("by_subject", ["subject"]),
+    .index("by_subject", ["subject"])
+    .index("by_opened_by", ["openedBySubject"])
+    .index("by_closed_by", ["closedBySubject"]),
 
   invitations: defineTable({
     kind: v.string(),
@@ -70,6 +76,7 @@ export default defineSchema({
     bind: v.union(v.literal("email"), v.literal("bearer"), v.literal("hook")),
     tokenHash: v.string(),
     createdBy: vActor,
+    createdBySubject: v.optional(v.string()),
     createdAt: v.number(),
     expiresAt: v.number(),
     acceptedBy: v.optional(v.string()),
@@ -78,7 +85,8 @@ export default defineSchema({
   })
     .index("by_token", ["tokenHash"])
     .index("by_scope", ["kind", "scopeId"])
-    .index("by_accepted_by", ["acceptedBy"]),
+    .index("by_accepted_by", ["acceptedBy"])
+    .index("by_created_by", ["createdBySubject"]),
 
   audit: defineTable({
     at: v.number(),
@@ -93,6 +101,8 @@ export default defineSchema({
     role: v.optional(v.string()),
     grantId: v.optional(v.id("grants")),
     invitationId: v.optional(v.id("invitations")),
+    /** Visibility of the grant a grant-related entry is about. */
+    grantVisibility: v.optional(vGrantVisibility),
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
   })
@@ -100,5 +110,6 @@ export default defineSchema({
     .index("by_at", ["at"])
     .index("by_subject", ["subject"])
     .index("by_actor_subject", ["actorSubject"])
-    .index("by_related_subject", ["relatedSubject"]),
+    .index("by_related_subject", ["relatedSubject"])
+    .index("by_invitation", ["invitationId"]),
 });

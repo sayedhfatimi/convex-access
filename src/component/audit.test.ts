@@ -71,6 +71,7 @@ describe("audit queries", () => {
     }
     const first = await t.query(api.audit.list, {
       ...org,
+      view: "admin",
       paginationOpts: { numItems: 2, cursor: null },
     });
     expect(first.page).toHaveLength(2);
@@ -209,8 +210,9 @@ describe("audit.redactSubject", () => {
       audit: await ctx.db.query("audit").collect(),
     }));
     expect(state.members).toEqual([]);
-    expect(state.grant?.closedAt).toBeDefined();
-    expect(state.grant?.closeReason).toBe("redacted");
+    expect(state.grant).toBeNull();
+    const [closedEntry] = await auditOf(t, "grant.closed");
+    expect(closedEntry?.metadata).toEqual({ closeReason: "redacted" });
     const [done] = await auditOf(t, "subject.redacted");
     expect(done?.subject).toMatch(/^redacted:/);
     // Nothing anywhere in the audit table carries the original subject.
@@ -352,5 +354,160 @@ describe("scopes.remove", () => {
     expect(await t.run((ctx) => ctx.db.query("memberships").collect())).toEqual(
       [],
     );
+  });
+});
+
+const tokenHashOf = async (raw: string) =>
+  (await import("../shared/token.js")).sha256Hex(raw);
+
+describe("review fixes", () => {
+  test("erasure leaves neither the subject nor their email in any table", async () => {
+    const t = await setup();
+    await t.mutation(api.scopes.create, {
+      kind: "org",
+      scopeId: "other",
+      owner: { subject: "zed", role: "admin" },
+      actor: sys,
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "admin",
+      actor: sys,
+    });
+    // bob grants carol a membership and opens a grant for dave.
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "carol",
+      role: "editor",
+      actor: user("bob"),
+    });
+    const dave = await grant(t, "dave", { actor: user("bob") });
+    // bob revokes a grant carol holds (closedBy = bob), and creates an invitation.
+    const carolGrant = await grant(t, "carol");
+    await t.mutation(api.grants.close, {
+      grantId: carolGrant,
+      actor: user("bob"),
+    });
+    await t.mutation(api.invitations.create, {
+      ...org,
+      role: "editor",
+      target: "erin@example.com",
+      bind: "bearer",
+      tokenHash: "h-erin",
+      expiresAt: Date.now() + 60_000,
+      actor: user("bob"),
+    });
+    // bob accepts an invitation addressed to his email, in another scope.
+    await t.mutation(api.invitations.create, {
+      kind: "org",
+      scopeId: "other",
+      role: "editor",
+      target: "Bob@Example.com",
+      bind: "email",
+      tokenHash: await tokenHashOf("raw-bob"),
+      expiresAt: Date.now() + 60_000,
+      actor: user("zed"),
+    });
+    await t.mutation(api.invitations.accept, {
+      tokenHash: await tokenHashOf("raw-bob"),
+      subject: "bob",
+      email: "bob@example.com",
+      emailVerified: true,
+      replaceIfBelow: [],
+      actor: user("bob"),
+    });
+    expect(dave).toBeDefined();
+
+    await t.mutation(api.audit.redactSubject, { subject: "bob", actor: sys });
+
+    const dump = await t.run(async (ctx) =>
+      JSON.stringify({
+        m: await ctx.db.query("memberships").collect(),
+        g: await ctx.db.query("grants").collect(),
+        i: await ctx.db.query("invitations").collect(),
+        a: await ctx.db.query("audit").collect(),
+      }),
+    );
+    expect(dump).not.toContain("bob");
+    expect(dump).not.toContain("Bob@");
+    // Grants held by the subject are deleted; carol's and dave's remain.
+    expect(await t.run((ctx) => ctx.db.query("grants").collect())).toHaveLength(
+      2,
+    );
+    expect(await auditOf(t, "grant.closed")).not.toHaveLength(0);
+  });
+
+  test("purge refuses a negative or non-finite age", async () => {
+    const t = await setup();
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        await code(t.mutation(api.audit.purge, { olderThanMs: bad })),
+      ).toBe("INVALID");
+    }
+  });
+
+  test("owner view hides hidden grants and open afterClose grants", async () => {
+    const t = await setup();
+    const hidden = await grant(t, "h", { visibility: "hidden" });
+    const after = await grant(t, "a", { visibility: "afterClose" });
+    await grant(t, "v", { visibility: "visible" });
+    await t.mutation(api.grants.markSession, {
+      grantId: hidden,
+      sessionKey: "s",
+    });
+    const page = (view: "owner" | "admin") =>
+      t
+        .query(api.audit.list, {
+          ...org,
+          view,
+          paginationOpts: { numItems: 100, cursor: null },
+        })
+        .then((r) => r.page.filter((e) => e.action.startsWith("grant.")));
+    const ownerOpen = await page("owner");
+    expect(ownerOpen.map((e) => e.subject)).toEqual(["v"]);
+    expect(await page("admin")).toHaveLength(4);
+    await t.mutation(api.grants.close, {
+      grantId: after,
+      actor: user("alice"),
+    });
+    await t.mutation(api.grants.close, {
+      grantId: hidden,
+      actor: user("alice"),
+    });
+    const ownerClosed = (await page("owner")).map((e) => e.subject).sort();
+    // afterClose shows once closed; hidden never does.
+    expect(ownerClosed).toEqual(["a", "a", "v"]);
+  });
+
+  test("a reused scope id does not expose the previous scope's entries", async () => {
+    const t = await setup();
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "old",
+      role: "editor",
+      actor: sys,
+    });
+    await t.mutation(api.scopes.remove, { ...org, actor: sys });
+    vi.advanceTimersByTime(1000);
+    await t.mutation(api.scopes.create, {
+      ...org,
+      owner: { subject: "newbie", role: "admin" },
+      actor: sys,
+    });
+    const rows = await t.query(api.audit.list, {
+      ...org,
+      view: "owner",
+      paginationOpts: { numItems: 100, cursor: null },
+    });
+    expect(rows.page.map((r) => r.subject)).toEqual(["newbie"]);
+    // Without a scope row, everything is returned as-is.
+    await t.mutation(api.scopes.remove, { ...org, actor: sys });
+    const all = await t.query(api.audit.list, {
+      ...org,
+      view: "admin",
+      paginationOpts: { numItems: 100, cursor: null },
+    });
+    expect(all.page.length).toBeGreaterThan(3);
   });
 });

@@ -9,21 +9,52 @@ import { writeAudit } from "./lib/audit.js";
 import { BATCH, phase, runPhases } from "./lib/batch.js";
 import { closeGrant } from "./lib/grants.js";
 
-/** Newest first, one scope's entries. */
+/**
+ * Newest first, one scope's entries.
+ *
+ * - When the scope exists, only entries from its creation on are returned, so
+ *   a reused scope ID never shows the previous scope's history. Without a
+ *   scope row (removed scope, system path, the "*" erasure log) everything is
+ *   returned as it is.
+ * - `view: "owner"` drops entries about `hidden` grants and about `afterClose`
+ *   grants that are still open (a deleted grant counts as closed). `"admin"`
+ *   returns everything. The filter runs after pagination, so owner pages can
+ *   hold fewer than `numItems` entries (or none) while `isDone` is false.
+ */
 export const list = query({
   args: {
     kind: v.string(),
     scopeId: v.string(),
+    view: v.union(v.literal("owner"), v.literal("admin")),
     paginationOpts: paginationOptsValidator,
   },
-  handler: async (ctx, { kind, scopeId, paginationOpts }) =>
-    await ctx.db
-      .query("audit")
-      .withIndex("by_scope_at", (q) =>
+  handler: async (ctx, { kind, scopeId, view, paginationOpts }) => {
+    const scope = await ctx.db
+      .query("scopes")
+      .withIndex("by_kind_scope", (q) =>
         q.eq("kind", kind).eq("scopeId", scopeId),
       )
+      .first();
+    const result = await ctx.db
+      .query("audit")
+      .withIndex("by_scope_at", (q) => {
+        const base = q.eq("kind", kind).eq("scopeId", scopeId);
+        return scope ? base.gte("at", scope.createdAt) : base;
+      })
       .order("desc")
-      .paginate(paginationOpts),
+      .paginate(paginationOpts);
+    if (view === "admin") return result;
+    const page = [];
+    for (const entry of result.page) {
+      if (entry.grantVisibility === "hidden") continue;
+      if (entry.grantVisibility === "afterClose" && entry.grantId) {
+        const grant = await ctx.db.get(entry.grantId);
+        if (grant && grant.closedAt === undefined) continue;
+      }
+      page.push(entry);
+    }
+    return { ...result, page };
+  },
 });
 
 /** Newest first, entries about one subject across scopes. */
@@ -45,6 +76,9 @@ export const purge = mutation({
   args: { olderThanMs: v.number() },
   returns: v.object({ deleted: v.number(), more: v.boolean() }),
   handler: async (ctx, { olderThanMs }) => {
+    if (!Number.isFinite(olderThanMs) || olderThanMs < 0) {
+      throw accessError("INVALID", "olderThanMs must be a finite number >= 0");
+    }
     const cutoff = Date.now() - olderThanMs;
     const rows = await ctx.db
       .query("audit")
@@ -89,23 +123,8 @@ export const redactSubject = mutation({
     // Phases run in order; each row leaves its index once deleted or rewritten,
     // so a repeated call resumes where this one stopped.
     const { changed, more } = await runPhases([
-      phase(
-        (n) =>
-          ctx.db
-            .query("memberships")
-            .withIndex("by_subject", (q) => q.eq("subject", subject))
-            .take(n),
-        (m) => ctx.db.delete(m._id),
-      ),
-      phase(
-        (n) =>
-          ctx.db
-            .query("invitations")
-            .withIndex("by_accepted_by", (q) => q.eq("acceptedBy", subject))
-            .take(n),
-        (i) => ctx.db.delete(i._id),
-      ),
-      // Close open grants, then keep the (closed) row under the pseudonym.
+      // Cut access first: close and delete the subject's grants (the
+      // `grant.closed` entries stay, pseudonymised below).
       phase(
         (n) =>
           ctx.db
@@ -114,8 +133,92 @@ export const redactSubject = mutation({
             .take(n),
         async (grant) => {
           await closeGrant(ctx, grant, closer, "redacted");
-          await ctx.db.patch(grant._id, { subject: pseudonym });
+          await ctx.db.delete(grant._id);
         },
+      ),
+      phase(
+        (n) =>
+          ctx.db
+            .query("memberships")
+            .withIndex("by_subject", (q) => q.eq("subject", subject))
+            .take(n),
+        (m) => ctx.db.delete(m._id),
+      ),
+      // Accepted invitations: the invitee email lives in the audit entries of
+      // the invitation, so scrub those before the row goes.
+      phase(
+        (n) =>
+          ctx.db
+            .query("invitations")
+            .withIndex("by_accepted_by", (q) => q.eq("acceptedBy", subject))
+            .take(n),
+        async (inv) => {
+          const entries = await ctx.db
+            .query("audit")
+            .withIndex("by_invitation", (q) => q.eq("invitationId", inv._id))
+            .collect();
+          for (const e of entries) {
+            if (e.metadata && "target" in e.metadata) {
+              await ctx.db.patch(e._id, {
+                metadata: { ...e.metadata, target: pseudonym },
+              });
+            }
+          }
+          await ctx.db.delete(inv._id);
+        },
+      ),
+      // The subject as actor on other rows.
+      phase(
+        (n) =>
+          ctx.db
+            .query("memberships")
+            .withIndex("by_granted_by", (q) =>
+              q.eq("grantedBySubject", subject),
+            )
+            .take(n),
+        (m) =>
+          ctx.db.patch(m._id, {
+            grantedBy: swapActor(m.grantedBy, subject, pseudonym),
+            grantedBySubject: pseudonym,
+          }),
+      ),
+      phase(
+        (n) =>
+          ctx.db
+            .query("grants")
+            .withIndex("by_opened_by", (q) => q.eq("openedBySubject", subject))
+            .take(n),
+        (g) =>
+          ctx.db.patch(g._id, {
+            openedBy: swapActor(g.openedBy, subject, pseudonym),
+            openedBySubject: pseudonym,
+          }),
+      ),
+      phase(
+        (n) =>
+          ctx.db
+            .query("grants")
+            .withIndex("by_closed_by", (q) => q.eq("closedBySubject", subject))
+            .take(n),
+        (g) =>
+          ctx.db.patch(g._id, {
+            closedBy: g.closedBy && swapActor(g.closedBy, subject, pseudonym),
+            closedBySubject: pseudonym,
+          }),
+      ),
+      phase(
+        (n) =>
+          ctx.db
+            .query("invitations")
+            .withIndex("by_created_by", (q) =>
+              q.eq("createdBySubject", subject),
+            )
+            .take(n),
+        (i) =>
+          ctx.db.patch(i._id, {
+            createdBy: swapActor(i.createdBy, subject, pseudonym),
+            createdBySubject: pseudonym,
+          }),
       ),
       phase(
         (n) =>

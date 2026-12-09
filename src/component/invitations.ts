@@ -4,7 +4,7 @@ import { accessError } from "../shared/errors.js";
 import { vActor, vGrantVisibility } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import { mutation, query } from "./_generated/server.js";
-import { writeAudit } from "./lib/audit.js";
+import { actorSubjectOf, writeAudit } from "./lib/audit.js";
 import { openGrant } from "./lib/grants.js";
 import { changeMemberRole, findMember, insertMember } from "./lib/members.js";
 import { requireScope } from "./lib/scope.js";
@@ -110,6 +110,7 @@ export const create = mutation({
       bind: args.bind,
       tokenHash: args.tokenHash,
       createdBy: args.actor,
+      createdBySubject: actorSubjectOf(args.actor),
       createdAt: now,
       expiresAt: args.expiresAt,
     });
