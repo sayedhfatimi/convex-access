@@ -619,7 +619,7 @@ describe("evaluate", () => {
     });
   });
 
-  it("decision carries the best held rank, whichever source answered", () => {
+  it("decision rank counts only the sources that pass the check", () => {
     const both: Lookup = {
       membership: { role: "viewer", isOwner: false, suspended: false },
       grants: [
@@ -629,27 +629,29 @@ describe("evaluate", () => {
           grantKind: "breakglass",
           expiresAt: NOW + 1,
         },
-        // Expired and wrong-issuer grants don't raise the rank.
-        {
-          grantId: "old",
-          role: "admin",
-          grantKind: "breakglass",
-          expiresAt: NOW,
-        },
       ],
     };
-    const d = inOrg(customer(), both, { permission: "bots.read" });
-    expect(d).toMatchObject({ role: "viewer", via: "membership", rank: 4 });
+    // Only the admin grant holds members.manage: its rank counts.
+    const d = inOrg(customer(), both, { permission: "members.manage" });
+    expect(d).toMatchObject({ role: "admin", via: "grant", rank: 4 });
     if (d === "reverify") throw new Error("unexpected reverify");
     expect(effectiveRank(d)).toBe(4);
     expect(canAssign(org, effectiveRank(d), "admin")).toBe(true);
+    // Both hold bots.read; the best passing source counts.
+    expect(inOrg(customer(), both, { permission: "bots.read" })).toMatchObject({
+      role: "viewer",
+      via: "membership",
+      rank: 4,
+    });
 
-    const expiredOnly: Lookup = {
-      ...both,
-      grants: [{ ...(both.grants[1] as Lookup["grants"][number]) }],
-    };
+    // An expired or wrong-issuer admin grant passes nothing and adds nothing.
+    const expired = grant("admin", "breakglass", NOW);
     expect(
-      inOrg(customer(), expiredOnly, { permission: "bots.read" }),
+      inOrg(
+        customer(),
+        { ...expired, membership: both.membership },
+        { permission: "bots.read" },
+      ),
     ).toMatchObject({ rank: 1 });
     const staffGrant = grant("admin", "support", NOW + 1);
     expect(
@@ -660,6 +662,61 @@ describe("evaluate", () => {
         { grantIssuers: { support: ["https://staff"] } },
       ),
     ).toMatchObject({ rank: 1 });
+
+    // The owner's Infinity counts only when the owner's source passes.
+    const ownerPlusGrant: Lookup = {
+      ...both,
+      membership: { role: "viewer", isOwner: true, suspended: false },
+    };
+    expect(
+      inOrg(customer(), ownerPlusGrant, { permission: "members.manage" }),
+    ).toMatchObject({ isOwner: true, via: "grant", rank: 4 });
+    expect(
+      inOrg(customer(), ownerPlusGrant, { permission: "bots.read" }),
+    ).toMatchObject({ rank: Number.POSITIVE_INFINITY });
+  });
+
+  it("reach rank is not borrowed by a permission reach doesn't hold", () => {
+    const managers: ScopeKindDef = {
+      ...org,
+      roles: {
+        ...org.roles,
+        manager: { rank: 2, can: ["members.manage", "bots.read"] },
+      },
+    };
+    const withReach = (role: string, reachList: string[]) => ({
+      kind: managers,
+      caller: { ...staff(), issuer: "https://customer" },
+      lookup: member(role),
+      now: NOW,
+      platform: {
+        kindDef: {
+          ...platform,
+          // Accept the same caller on both kinds for this test.
+          issuers: ["https://customer"],
+          roles: {
+            ...platform.roles,
+            ops: { rank: 3, can: [], reach: { org: reachList } },
+          },
+        },
+        lookup: member("ops"),
+        targetKind: "org",
+      },
+    });
+    // Escalation: membership passes members.manage, reach lists only members.read.
+    const d = evaluate(withReach("manager", ["members.read"]), {
+      permission: "members.manage",
+    });
+    expect(d).toMatchObject({ via: "membership", role: "manager", rank: 2 });
+    if (d === "reverify") throw new Error("unexpected reverify");
+    expect(canAssign(managers, effectiveRank(d), "admin")).toBe(false);
+    // Mirror: reach lists members.manage, the viewer membership doesn't hold it.
+    const m = evaluate(withReach("viewer", ["members.manage"]), {
+      permission: "members.manage",
+    });
+    expect(m).toMatchObject({ via: "reach", rank: 4.5 });
+    // holdings still shows the best rank held, for display only.
+    expect(holdings(withReach("manager", ["members.read"])).rank).toBe(4.5);
   });
 
   it("ownerCan stays owner-only", () => {

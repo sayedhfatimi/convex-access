@@ -19,9 +19,11 @@ export type Decision = {
    */
   patterns: string[];
   /**
-   * The best rank among every source held, whichever source answered the
-   * check: the owner `Infinity`, reach just above the top role, otherwise the
-   * highest held role. `-Infinity` on a denial. For the assignment ceiling.
+   * From `evaluate`: the best rank among the sources that pass this check
+   * (the owner `Infinity` only when the owner's source passes, reach just
+   * above the top role, otherwise the role's rank); the assignment ceiling
+   * for the checked admin permission. From `holdings`: the best rank held,
+   * for display only. `-Infinity` on a denial.
    */
   rank: number;
 };
@@ -203,7 +205,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
   return out;
 }
 
-function decide(winner: Source, held: Source[]): Decision {
+function decide(winner: Source, held: Source[], rank: number): Decision {
   const patterns = [...new Set(held.flatMap((s) => s.permissions))];
   return {
     allowed: true,
@@ -212,7 +214,7 @@ function decide(winner: Source, held: Source[]): Decision {
     via: winner.via,
     ...(winner.via === "grant" ? { grantId: winner.grantId } : {}),
     patterns,
-    rank: Math.max(...held.map((s) => s.rank)),
+    rank,
   };
 }
 
@@ -249,7 +251,8 @@ export function evaluate(
   }
 
   const held = sources(input, opts);
-  const winner = held.find(passes);
+  const passing = held.filter(passes);
+  const winner = passing[0];
   if (!winner) return denied();
 
   if (opts?.freshWithin !== undefined) {
@@ -261,12 +264,18 @@ export function evaluate(
       return "reverify";
     }
   }
-  return decide(winner, held);
+  // Only sources that pass this check lend their rank: a source that doesn't
+  // hold the permission (reach included) must not raise the ceiling.
+  return decide(winner, held, Math.max(...passing.map((s) => s.rank)));
 }
 
 /**
  * The caller's standing in the scope with no particular check: the first
- * source in report order and every pattern held. For `permissions()`.
+ * source in report order and every permission held. For `permissions()`.
+ *
+ * Its `rank` is the best rank over every held source and is informational,
+ * for display only: never use it for the assignment ceiling. Ceilings use the
+ * `rank` of the `evaluate` decision for the specific admin permission.
  */
 export function holdings(
   input: EvaluateInput,
@@ -274,14 +283,18 @@ export function holdings(
 ): Decision {
   const held = sources(input, opts);
   const first = held[0];
-  return first ? decide(first, held) : denied();
+  return first
+    ? decide(first, held, Math.max(...held.map((s) => s.rank)))
+    : denied();
 }
 
 /**
- * The actor's rank for the assignment ceiling: `decision.rank`, the best rank
- * among every source held (the owner `Infinity`; reach half a rank above the
+ * The actor's rank for the assignment ceiling: `decision.rank` of the
+ * `evaluate` decision for the admin permission, the best rank among the
+ * sources that pass it (the owner `Infinity`; reach half a rank above the
  * kind's top role, so it can assign any role but never touch an owner;
- * otherwise the highest held role). A denial ranks `-Infinity`.
+ * otherwise the role's rank). A denial ranks `-Infinity`. Never pass a
+ * `holdings()` result: its rank is for display.
  */
 export function effectiveRank(decision: Decision): number {
   return decision.allowed ? decision.rank : Number.NEGATIVE_INFINITY;
