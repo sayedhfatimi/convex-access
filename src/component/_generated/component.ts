@@ -253,6 +253,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {

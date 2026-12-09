@@ -8,6 +8,7 @@ import {
   actingGrant,
   actorSubjectOf,
   hiddenFromOwner,
+  strictest,
   withAppMetadata,
   writeAudit,
 } from "./lib/audit.js";
@@ -81,7 +82,10 @@ export const create = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    /**
+     * The grants the actor acted through (one per decision); stamped on the
+     * entry and kept on the invitation, so its acceptance is stamped too.
+     */
     actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.id("invitations"),
@@ -111,6 +115,7 @@ export const create = mutation({
     if (duplicate) {
       throw accessError("CONFLICT", "An invitation with this token exists");
     }
+    const acting = await actingGrant(ctx, args.actingGrantIds);
     const id = await ctx.db.insert("invitations", {
       kind: args.kind,
       scopeId: args.scopeId,
@@ -123,6 +128,8 @@ export const create = mutation({
       createdBySubject: actorSubjectOf(args.actor),
       createdAt: now,
       expiresAt: args.expiresAt,
+      actingGrantId: acting?.grantId,
+      actingGrantVisibility: acting?.visibility,
     });
     // The token hash is never audited.
     await writeAudit(
@@ -146,7 +153,7 @@ export const create = mutation({
           args.metadata,
         ),
       },
-      await actingGrant(ctx, args.actingGrantIds),
+      acting,
     );
     return id;
   },
@@ -184,6 +191,12 @@ export const accept = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
+    /**
+     * The grants the accepting actor acted through, if any. Combined with the
+     * grant the invitation's creator acted through; the strictest is stamped
+     * on every entry acceptance writes.
+     */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.union(
     v.object({
@@ -234,6 +247,14 @@ export const accept = mutation({
       );
     }
     const { kind, scopeId } = inv;
+    // What follows from the invitation stays hidden from the owner as long as
+    // the grant its creator acted through would be.
+    const acting = strictest([
+      inv.actingGrantVisibility === undefined
+        ? undefined
+        : { grantId: inv.actingGrantId, visibility: inv.actingGrantVisibility },
+      await actingGrant(ctx, args.actingGrantIds),
+    ]);
     const base = {
       kind,
       scopeId,
@@ -243,6 +264,7 @@ export const accept = mutation({
       invitationId: inv._id,
       reason: args.reason,
       metadata: args.metadata,
+      acting,
     };
     // Resolve the outcome first so a refusal leaves nothing behind (the
     // mutation rolls back anyway, but this keeps the order of checks clear).
@@ -257,18 +279,22 @@ export const accept = mutation({
     }
     await requireScope(ctx, kind, scopeId);
     await ctx.db.patch(inv._id, { acceptedBy: args.subject, acceptedAt: now });
-    await writeAudit(ctx, {
-      actor: args.actor,
-      action: "invitation.accepted",
-      kind,
-      scopeId,
-      subject: args.subject,
-      role: inv.role,
-      invitationId: inv._id,
-      grantVisibility: inv.grant?.visibility,
-      reason: args.reason,
-      metadata: withAppMetadata(undefined, args.metadata),
-    });
+    await writeAudit(
+      ctx,
+      {
+        actor: args.actor,
+        action: "invitation.accepted",
+        kind,
+        scopeId,
+        subject: args.subject,
+        role: inv.role,
+        invitationId: inv._id,
+        grantVisibility: inv.grant?.visibility,
+        reason: args.reason,
+        metadata: withAppMetadata(undefined, args.metadata),
+      },
+      acting,
+    );
     if (inv.grant) {
       const grantId = await openGrant(ctx, {
         kind,
@@ -282,6 +308,7 @@ export const accept = mutation({
         actor: args.actor,
         invitationId: inv._id,
         metadata: args.metadata,
+        acting,
       });
       return { kind, scopeId, outcome: "grant" as const, grantId };
     }
@@ -357,7 +384,9 @@ export const revoke = mutation({
  * the read: invitations are not on the hot path. `view: "owner"` drops
  * invitations carrying a `hidden` grant, and an `afterClose` one until the
  * grant it opened is closed (never accepted: hidden), by the audit owner-view
- * rule; `"admin"` lists everything.
+ * rule. It also drops one created through a grant while that grant would be
+ * hidden (`hidden` always, `afterClose` until it closes). `"admin"` lists
+ * everything.
  */
 export const list = query({
   args: {
@@ -381,6 +410,8 @@ export const list = query({
         (await hiddenFromOwner(ctx, {
           invitationId: r._id,
           grantVisibility: r.grant?.visibility ?? "visible",
+          actingGrantId: r.actingGrantId,
+          actingGrantVisibility: r.actingGrantVisibility,
         }))
       ) {
         continue;

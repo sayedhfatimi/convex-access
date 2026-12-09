@@ -50,10 +50,23 @@ export async function actingGrant(
         : { visibility: "hidden" },
     );
   }
+  return strictest(found);
+}
+
+/**
+ * The strictest of several acting grants, by the rule `actingGrant` applies:
+ * any `hidden` one wins; two different `afterClose` grants fail closed to
+ * `hidden`; otherwise the single `afterClose` grant, or the first `visible`.
+ * `undefined` (no acting grant) is skipped.
+ */
+export function strictest(
+  given: (ActingGrant | undefined)[],
+): ActingGrant | undefined {
+  const found = given.filter((g): g is ActingGrant => g !== undefined);
   const hidden = found.find((g) => g.visibility === "hidden");
   if (hidden) return hidden;
   const late = found.filter((g) => g.visibility === "afterClose");
-  if (late.length > 1)
+  if (new Set(late.map((g) => g.grantId)).size > 1)
     return { grantId: late[0]?.grantId, visibility: "hidden" };
   return late[0] ?? found[0];
 }
@@ -98,7 +111,8 @@ export async function writeAudit(
 
 /**
  * Owner view rule, failing closed; also decides which invitations the owner
- * view lists (pass the invitation's id and its grant's visibility). The grant visibility comes from the entry's
+ * view lists (pass the invitation's id, its grant's visibility and the acting
+ * grant stored on it). The grant visibility comes from the entry's
  * stamp; an entry about a grant or invitation with no stamp is decided by
  * looking the row up (a deleted row hides the entry; an invitation without a
  * grant is visible). `hidden` is never shown. `afterClose` is hidden until the
