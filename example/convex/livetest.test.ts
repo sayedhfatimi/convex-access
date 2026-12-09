@@ -269,7 +269,7 @@ describe("livetest harness", () => {
     });
   });
 
-  test("the unset-issuer bug: validation passes and everyone is denied", async () => {
+  test("an issuer from an unset env var fails validation", async () => {
     const { person } = setup();
     const result = await person(CLERK, "user_a").query(
       api.livetest.unsetIssuerRepro,
@@ -277,9 +277,11 @@ describe("livetest harness", () => {
     );
     expect(result.bogus).toMatchObject({
       issuer: "undefined/oauth",
-      validated: true,
-      allowed: false,
+      validated: false,
     });
+    expect(result.bogus.error).toMatch(
+      /scope kind "probe".*environment variable.*unset/,
+    );
     expect(result.control).toMatchObject({ validated: true, allowed: true });
   });
 });
