@@ -6,7 +6,7 @@ This page sets out what convex-access guarantees, what your app must still do, a
 
 - **Deny by default.** No caller, a caller from an issuer the kind does not accept, no membership, a suspended membership, an expired or closed grant, an unknown permission, and a missing `verifiedAt` under `freshWithin` all deny. The only access without a row is a baseline role (`signedIn`, `anonymous`) your policy declares.
 - **No check takes a subject.** `require`, `can`, `permissions` and every change derive the caller from `ctx` through your adapter. The one door for a caller that did not come from `ctx.auth` is `verifiedCaller`, and the one path with no caller is `asSystem`.
-- **One audit entry per change**, written in the same mutation as the change. Nothing expires without an entry.
+- **One audit entry per change**, written in the same mutation as the change. No grant expires without an entry; invitation expiry is derivable from `invitation.created`'s `expiresAt`.
 - **Tokens are hashed.** An invitation's raw token is returned once, by `invite`, and never stored; only its SHA-256 hash is. Nothing returns the token or its hash later.
 - **The component never reads `process.env`, `ctx.auth` or your tables**, and defines no HTTP routes. Everything it knows, your app passed it.
 - **Denials say little.** A `FORBIDDEN` is always `Not allowed`: it never says whether the issuer, the role or the scope was wrong.
