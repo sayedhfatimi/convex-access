@@ -312,7 +312,14 @@ export const transferOwnership = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { kind, scopeId, to, actor, reason }) => {
-    const target = await requireMember(ctx, kind, scopeId, to);
+    await requireScope(ctx, kind, scopeId);
+    const target = await findMember(ctx, kind, scopeId, to);
+    if (!target) {
+      throw accessError(
+        "CONFLICT",
+        `${to} is not a member of ${kind}:${scopeId} and cannot own`,
+      );
+    }
     if (target.isOwner) {
       throw accessError("CONFLICT", `${to} already owns ${kind}:${scopeId}`);
     }
