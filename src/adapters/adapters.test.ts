@@ -214,3 +214,65 @@ describe("combine", () => {
     expect(await combine()({ auth: authWith(null) })).toBeNull();
   });
 });
+
+describe("issuers option", () => {
+  const CLERK = "https://clerk.example.com";
+  const WORKOS = "https://api.workos.com/user_management/client_1";
+  const rq = (async () => ({ userId: "u" })) as unknown as NonNullable<
+    AdapterCtx["runQuery"]
+  >;
+  const listed: [string, Adapter][] = [
+    ["clerk", clerk({ issuers: [`${CLERK}/`] })],
+    ["workos", workos({ issuers: [CLERK] })],
+    ["convexAuth", convexAuth({ issuers: [CLERK] })],
+  ];
+  for (const [name, adapter] of listed) {
+    it(`${name} answers for a listed issuer, slashes ignored`, async () => {
+      for (const issuer of [CLERK, `${CLERK}/`]) {
+        const c = await adapter({
+          auth: authWith(id({ issuer })),
+          runQuery: rq,
+        });
+        expect(c?.issuer).toBe(CLERK);
+      }
+    });
+    it(`${name} returns null for an issuer it does not list`, async () => {
+      const c = await adapter({
+        auth: authWith(id({ issuer: WORKOS })),
+        runQuery: rq,
+      });
+      expect(c).toBeNull();
+    });
+  }
+  it("convexAuth filters before it calls the component", async () => {
+    let calls = 0;
+    const counting = (async () => {
+      calls += 1;
+      return { userId: "u" };
+    }) as unknown as NonNullable<AdapterCtx["runQuery"]>;
+    await convexAuth({ issuers: [CLERK] })({
+      auth: authWith(id({ issuer: WORKOS })),
+      runQuery: counting,
+    });
+    expect(calls).toBe(0);
+  });
+  it("combine picks the adapter whose issuer matches", async () => {
+    const both = combine(
+      clerk({ issuers: [CLERK] }),
+      workos({ issuers: [WORKOS] }),
+    );
+    const fromWorkos = await both({
+      auth: authWith(id({ issuer: WORKOS, auth_time: 1234, fva: [0, -1] })),
+    });
+    // WorkOS's reading: verifiedAt from auth_time, not from fva.
+    expect(fromWorkos?.verifiedAt).toBe(1_234_000);
+    expect(
+      await both({ auth: authWith(id({ issuer: "https://other" })) }),
+    ).toBeNull();
+  });
+  it("an empty list accepts no issuer", async () => {
+    expect(
+      await clerk({ issuers: [] })({ auth: authWith(id({ issuer: CLERK })) }),
+    ).toBeNull();
+  });
+});

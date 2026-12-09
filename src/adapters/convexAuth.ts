@@ -1,7 +1,7 @@
 import { componentsGeneric, type FunctionReference } from "convex/server";
 import { normalizeIssuer } from "../shared/issuer";
 import type { Caller } from "../shared/types";
-import { readIdentity } from "./identity";
+import { issuerFilter, readIdentity } from "./identity";
 import type { Adapter } from "./types";
 
 export type { Adapter } from "./types";
@@ -24,13 +24,18 @@ export type ConvexAuthComponent = {
  * out, revoked) is `null`. Convex Auth exposes no verification time, so
  * `verifiedAt` is never set. Errors from the component query propagate: a
  * broken component is not "signed out".
+ *
+ * With `issuers`, the adapter answers only for tokens from those issuers and
+ * returns `null` for any other (before calling the component), so `combine`
+ * can pick an adapter by issuer.
  */
 export function convexAuth(
-  opts: { component?: ConvexAuthComponent } = {},
+  opts: { component?: ConvexAuthComponent; issuers?: readonly string[] } = {},
 ): Adapter {
+  const accepts = issuerFilter(opts.issuers);
   return async ({ auth, runQuery }) => {
     const identity = await readIdentity(auth);
-    if (!identity) return null;
+    if (!identity || !accepts(identity.issuer)) return null;
     if (!runQuery) {
       throw new Error(
         "convex-access: the convexAuth adapter needs a query, mutation or action context with runQuery",

@@ -1,6 +1,12 @@
 import { normalizeIssuer } from "../shared/issuer";
 import type { Caller } from "../shared/types";
-import { claim, isNumber, readEmailVerified, readIdentity } from "./identity";
+import {
+  claim,
+  isNumber,
+  issuerFilter,
+  readEmailVerified,
+  readIdentity,
+} from "./identity";
 import type { Adapter } from "./types";
 
 export type { Adapter } from "./types";
@@ -9,11 +15,15 @@ export type { Adapter } from "./types";
  * Adapter for WorkOS AuthKit. `verifiedAt` is the sign-in time (`auth_time`),
  * so it only ever ages until the user signs in again.
  * Email-bound invitations need `email_verified` in your JWT template.
+ *
+ * With `issuers`, the adapter answers only for tokens from those issuers and
+ * returns `null` for any other, so `combine` can pick an adapter by issuer.
  */
-export function workos(): Adapter {
+export function workos(opts: { issuers?: readonly string[] } = {}): Adapter {
+  const accepts = issuerFilter(opts.issuers);
   return async ({ auth }) => {
     const identity = await readIdentity(auth);
-    if (!identity) return null;
+    if (!identity || !accepts(identity.issuer)) return null;
     const caller: Caller = {
       subject: identity.subject,
       issuer: normalizeIssuer(identity.issuer),

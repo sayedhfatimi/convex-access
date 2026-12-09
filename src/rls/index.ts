@@ -51,7 +51,12 @@ export type WithRules<C, Db> = Omit<C, "db"> & { db: Db };
  * **The default is deny**, unlike convex-helpers (allow). It applies per
  * operation: a table with no rule reads as empty and refuses every write, and
  * a table with only a `read` rule refuses inserts and modifies. Pass
- * `{ defaultPolicy: "allow" }` to opt tables without a rule back in.
+ * `{ defaultPolicy: "allow" }` to opt tables without a rule back in; any
+ * other value, including a missing or misspelt one, is deny.
+ *
+ * `modify` sees the stored document, not the patch: it can't tell what a
+ * `patch` or `replace` will write. Never let request arguments choose
+ * ownership or tenant fields (an author, an owner, an org id).
  *
  * The writer is used when `ctx.db` has `insert` (a mutation), the reader
  * otherwise. Derive the caller from `ctx` only: this takes no subject.
@@ -97,9 +102,12 @@ export async function withAccessRules(
       return hit;
     },
   };
+  // Only an exact "allow" opts out. convex-helpers' id-only `get` tests
+  // `=== "deny"`, so anything else passed through (a typo, "ALLOW") would
+  // fail open there.
   const effective: RLSConfig = {
     ...config,
-    defaultPolicy: config?.defaultPolicy ?? "deny",
+    defaultPolicy: config?.defaultPolicy === "allow" ? "allow" : "deny",
   };
   const built = rules(who);
   const db = ctx.db;
