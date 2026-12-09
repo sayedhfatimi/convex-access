@@ -39,7 +39,10 @@ export type EvaluateOptions = {
   grantIssuers?: Record<string, readonly string[]>;
 };
 
-/** How far below the kind's top role a reaching staff member ranks. */
+/**
+ * How far above the kind's top role a reaching staff member ranks for the
+ * assignment ceiling: above every role, below the owner's `Infinity`.
+ */
 const REACH_OFFSET = 0.5;
 
 type Source = {
@@ -164,7 +167,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
       out.push({
         via: "reach",
         role: staff.role,
-        rank: topRank(kind) - REACH_OFFSET,
+        rank: topRank(kind) + REACH_OFFSET,
         isOwner: false,
         patterns,
       });
@@ -191,8 +194,9 @@ function decide(winner: Source, held: Source[]): Decision {
  *
  * A permission check passes if the permission is in the kind's vocabulary and
  * some source's patterns grant it (reach: exact names only). An `atLeast`
- * check passes if the role exists and some source ranks at or above it; the
- * owner passes every one. The reported role and `via` come from the first
+ * check passes if the role exists and some membership, grant or baseline
+ * source ranks at or above it; the owner passes every one, reach never does.
+ * The reported role and `via` come from the first
  * passing source in the order membership, grant, baseline, reach.
  *
  * `"reverify"` is returned only for a check that would otherwise pass, when
@@ -215,7 +219,8 @@ export function evaluate(
   } else {
     const target = roleOf(kind, check.atLeast);
     if (!target) return denied();
-    passes = (s) => s.isOwner || s.rank >= target.rank;
+    // Reach holds only its listed permissions; a rank check would be implicit access.
+    passes = (s) => s.via !== "reach" && (s.isOwner || s.rank >= target.rank);
   }
 
   const held = sources(input, opts);
@@ -249,8 +254,9 @@ export function holdings(
 
 /**
  * The actor's rank for the assignment ceiling: the owner outranks every role
- * (`Infinity`); reach ranks just below the kind's top role; otherwise the
- * rank of the decision's role. A denial ranks `-Infinity`.
+ * (`Infinity`); reach ranks just below the owner, half a rank above the
+ * kind's top role, so it can assign any role but never touch an owner;
+ * otherwise the rank of the decision's role. A denial ranks `-Infinity`.
  */
 export function effectiveRank(
   kindDef: ScopeKindDef,
@@ -258,7 +264,7 @@ export function effectiveRank(
 ): number {
   if (!decision.allowed) return Number.NEGATIVE_INFINITY;
   if (decision.isOwner) return Number.POSITIVE_INFINITY;
-  if (decision.via === "reach") return topRank(kindDef) - REACH_OFFSET;
+  if (decision.via === "reach") return topRank(kindDef) + REACH_OFFSET;
   const role =
     decision.role === null ? undefined : roleOf(kindDef, decision.role);
   return role ? role.rank : Number.NEGATIVE_INFINITY;
