@@ -1,6 +1,12 @@
 /** The authenticated identity behind a request, as the adapter extracted it. */
 export type Caller = {
+  /**
+   * The subject access is checked for. From the client this is always the
+   * resolved subject: `resolveSubject`'s result when one is configured.
+   */
   subject: string;
+  /** The sign-in provider's own subject, when `resolveSubject` replaced it. */
+  providerSubject?: string;
   issuer: string;
   verifiedAt?: number;
   sessionId?: string;

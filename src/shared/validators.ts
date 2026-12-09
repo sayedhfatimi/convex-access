@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 export const vCaller = v.object({
   subject: v.string(),
+  providerSubject: v.optional(v.string()),
   issuer: v.string(),
   verifiedAt: v.optional(v.number()),
   sessionId: v.optional(v.string()),

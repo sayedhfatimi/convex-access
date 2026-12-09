@@ -85,6 +85,13 @@ export const permissionsAny = internalQuery({
   },
 });
 
+/** `caller(ctx)` from either instance. */
+export const callerOf = internalQuery({
+  args: { byUser: v.optional(v.boolean()) },
+  handler: async (ctx, { byUser }) =>
+    await (byUser ? accessByUser : access).caller(ctx),
+});
+
 /**
  * A machine caller. Stands in for an app function that has already verified
  * an API key (a hash lookup) and so knows the key's subject.
