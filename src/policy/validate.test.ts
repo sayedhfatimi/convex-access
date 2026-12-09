@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import type { Policy } from "./types";
+import { validatePolicy } from "./validate";
+
+/** A fresh, valid policy each call, so a test can break one thing. */
+function base(): Policy {
+  return {
+    scopes: {
+      platform: {
+        issuers: ["https://staff/"],
+        singleton: true,
+        permissions: ["tickets.read", "tickets.reply", "users.read"],
+        roles: {
+          super_admin: { rank: 2, can: ["*"] },
+          ops: {
+            rank: 1,
+            can: ["tickets.*"],
+            reach: { org: ["members.read"] },
+          },
+        },
+      },
+      org: {
+        issuers: ["https://customer", "https://other//"],
+        permissions: [
+          "members.read",
+          "members.manage",
+          "bots.read",
+          "org.delete",
+        ],
+        owner: { ownerCan: ["org.delete"] },
+        signedIn: "viewer",
+        roles: {
+          admin: { rank: 2, can: ["members.*", "bots.read"] },
+          viewer: { rank: 1, can: ["bots.read"] },
+        },
+      },
+    },
+    grants: {
+      support: { issuers: ["https://staff/"], maxDurationMs: 60_000 },
+      breakglass: { maxDurationMs: 60_000 },
+    },
+  };
+}
+
+/** Narrow access for the mutations below. */
+const kind = (p: Policy, k: string) => {
+  const def = p.scopes[k];
+  if (!def) throw new Error(`no kind ${k}`);
+  return def;
+};
+const role = (p: Policy, k: string, r: string) => {
+  const def = kind(p, k).roles[r];
+  if (!def) throw new Error(`no role ${r}`);
+  return def;
+};
+
+describe("validatePolicy", () => {
+  it("accepts a valid policy and normalises every issuer", () => {
+    const input = base();
+    const out = validatePolicy(input);
+    expect(kind(out, "platform").issuers).toEqual(["https://staff"]);
+    expect(kind(out, "org").issuers).toEqual([
+      "https://customer",
+      "https://other",
+    ]);
+    expect(out.grants?.support?.issuers).toEqual(["https://staff"]);
+    expect(out.grants?.breakglass?.issuers).toBeUndefined();
+    // The input is left untouched.
+    expect(kind(input, "platform").issuers).toEqual(["https://staff/"]);
+  });
+
+  it("rejects a kind with no issuers", () => {
+    const p = base();
+    kind(p, "org").issuers = [];
+    expect(() => validatePolicy(p)).toThrow(/org.*issuer/);
+  });
+
+  it("rejects an empty issuer", () => {
+    const p = base();
+    kind(p, "org").issuers = ["/"];
+    expect(() => validatePolicy(p)).toThrow(/org.*issuer/);
+  });
+
+  it("rejects a rank that isn't a positive integer", () => {
+    for (const rank of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const p = base();
+      role(p, "org", "viewer").rank = rank;
+      expect(() => validatePolicy(p)).toThrow(/org.*viewer.*rank/);
+    }
+  });
+
+  it("rejects a permission name containing a wildcard", () => {
+    const p = base();
+    kind(p, "org").permissions = [...kind(p, "org").permissions, "bots.*"];
+    expect(() => validatePolicy(p)).toThrow(/org.*bots\.\*/);
+  });
+
+  it("rejects a can entry missing from the kind's permissions", () => {
+    const p = base();
+    role(p, "org", "viewer").can = ["bots.raed"];
+    expect(() => validatePolicy(p)).toThrow(/org.*viewer.*bots\.raed/);
+  });
+
+  it("rejects a can pattern that matches no permission", () => {
+    const p = base();
+    role(p, "org", "viewer").can = ["robots.*"];
+    expect(() => validatePolicy(p)).toThrow(/org.*viewer.*robots\.\*/);
+    const q = base();
+    role(q, "org", "viewer").can = [".*"];
+    expect(() => validatePolicy(q)).toThrow(/org.*viewer/);
+  });
+
+  it("rejects an ownerCan entry missing from the kind's permissions", () => {
+    const p = base();
+    kind(p, "org").owner = { ownerCan: ["org.destroy"] };
+    expect(() => validatePolicy(p)).toThrow(/org.*ownerCan.*org\.destroy/);
+  });
+
+  it("rejects a reach entry missing from the target kind's permissions", () => {
+    const p = base();
+    role(p, "platform", "ops").reach = { org: ["members.raed"] };
+    expect(() => validatePolicy(p)).toThrow(/ops.*reach.*members\.raed/);
+  });
+
+  it("rejects * or a pattern in a reach list", () => {
+    const p = base();
+    role(p, "platform", "ops").reach = { org: ["*"] };
+    expect(() => validatePolicy(p)).toThrow(/ops.*reach.*\*/);
+    const q = base();
+    role(q, "platform", "ops").reach = { org: ["members.*"] };
+    expect(() => validatePolicy(q)).toThrow(/ops.*reach.*members\.\*/);
+  });
+
+  it("rejects reach naming an unknown kind", () => {
+    const p = base();
+    role(p, "platform", "ops").reach = { orgz: ["members.read"] };
+    expect(() => validatePolicy(p)).toThrow(/ops.*reach.*orgz/);
+  });
+
+  it("rejects reach declared outside the reachFrom kind or into it", () => {
+    const p = base();
+    role(p, "org", "admin").reach = { platform: ["users.read"] };
+    expect(() => validatePolicy(p)).toThrow(/org.*admin.*reach/);
+    const q = base();
+    role(q, "platform", "ops").reach = { platform: ["users.read"] };
+    expect(() => validatePolicy(q)).toThrow(/ops.*reach.*platform/);
+  });
+
+  it("rejects signedIn or anonymous naming an unknown role", () => {
+    const p = base();
+    kind(p, "org").signedIn = "member";
+    expect(() => validatePolicy(p)).toThrow(/org.*signedIn.*member/);
+    const q = base();
+    kind(q, "org").anonymous = "constructor";
+    expect(() => validatePolicy(q)).toThrow(/org.*anonymous.*constructor/);
+  });
+
+  it("rejects a grant kind whose maxDurationMs is not positive", () => {
+    for (const maxDurationMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const p = base();
+      p.grants = { support: { maxDurationMs } };
+      expect(() => validatePolicy(p)).toThrow(/support.*maxDurationMs/);
+    }
+  });
+
+  it("rejects a grant kind with an empty issuers list", () => {
+    const p = base();
+    p.grants = { support: { issuers: [], maxDurationMs: 60_000 } };
+    expect(() => validatePolicy(p)).toThrow(/support.*issuers/);
+  });
+
+  it("rejects reach when the reachFrom kind is missing", () => {
+    const p = base();
+    p.reachFrom = "staff";
+    expect(() => validatePolicy(p)).toThrow(/reachFrom.*staff/);
+  });
+
+  it("rejects reach when the reachFrom kind is not singleton", () => {
+    const p = base();
+    kind(p, "platform").singleton = false;
+    expect(() => validatePolicy(p)).toThrow(/reachFrom.*platform.*singleton/);
+  });
+
+  it("honours a custom reachFrom", () => {
+    const p = base();
+    const staffKind = kind(p, "platform");
+    delete p.scopes.platform;
+    p.scopes.staff = staffKind;
+    p.reachFrom = "staff";
+    expect(() => validatePolicy(p)).not.toThrow();
+  });
+
+  it("allows a policy without reach to omit the reachFrom kind", () => {
+    const p = base();
+    delete p.scopes.platform;
+    expect(() => validatePolicy(p)).not.toThrow();
+  });
+});
