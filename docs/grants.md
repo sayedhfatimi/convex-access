@@ -10,7 +10,7 @@ A grant gives a subject a role in a scope for a while. It has a grant kind, a re
 - `issuers`: who may hold one. The default is the scope kind's issuers; list your staff issuer to let staff hold grants in customer scopes.
 - `visibility`: what the scope's owner sees (below).
 
-A grant expires on its own: a check denies it from `expiresAt` onwards, and a scheduled job closes it with a `grant.expired` entry. Nothing expires without an entry.
+A grant expires on its own: a check denies it from `expiresAt` onwards, and a scheduled job closes it with a `grant.expired` entry. No grant expires without an entry; invitation expiry is derivable from `invitation.created`'s `expiresAt`.
 
 ## Opening and closing
 
@@ -41,6 +41,8 @@ export const closeGrant = mutation({
     await access.closeGrant(ctx, access.scope("org", orgId), grantId),
 });
 ```
+
+A grant ends, but what its holder did with it may not. A grant whose role holds `members.manage` or `members.invite` lets its holder create memberships, and those outlive the grant: a support engineer could invite a colleague, or themselves under another sign-in, and keep access after the grant closes. Give grant kinds roles without the member permissions unless you mean that.
 
 Break-glass is usually opened by your own staff tooling, through the system path, with the incident as the reason:
 

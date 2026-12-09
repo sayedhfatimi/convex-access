@@ -84,8 +84,9 @@ jobs:
         with:
           name: package
           path: dist-pack
-      # 0.1.0 was published by hand (a trusted publisher can only be added to a
-      # package that exists), so a version already on npm is skipped, not failed.
+      # Publish the first version by hand: trusted publishing needs an existing
+      # package to add a publisher to. A version already on npm is skipped, not
+      # failed.
       - name: Already on npm?
         id: published
         env:
