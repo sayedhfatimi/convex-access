@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Documentation only; no change to the component's API or behaviour.
+
+### Changed
+
+- The README links the live demo at [demo.convex-access.dev](https://demo.convex-access.dev), in the links row and in a short paragraph.
+
 ## 0.1.0 — 2026-12-09
 
 The first release.
