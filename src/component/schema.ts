@@ -87,6 +87,10 @@ export default defineSchema({
     acceptedBy: v.optional(v.string()),
     acceptedAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
+    /** The grant the creator acted through, when there was one. */
+    actingGrantId: v.optional(v.id("grants")),
+    /** That grant's visibility (the strictest, when several were involved). */
+    actingGrantVisibility: v.optional(vGrantVisibility),
   })
     .index("by_token", ["tokenHash"])
     .index("by_target", ["target"])

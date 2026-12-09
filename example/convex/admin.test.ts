@@ -1016,6 +1016,103 @@ describe("grants and lists", () => {
     expect(await ownerSees()).toContain("member.assigned:dan");
   });
 
+  /** Olga owns acme; staff Sam holds a hidden support grant as admin there. */
+  async function hiddenSupportInvite() {
+    const env = setup();
+    const { t, component, seed, staff } = env;
+    await seed.scope("org", "acme", { subject: "olga", role: "admin" });
+    await t.mutation(component.grants.open, {
+      kind: "org",
+      scopeId: "acme",
+      subject: "sam",
+      role: "admin",
+      grantKind: "support",
+      reason: "court order",
+      visibility: "hidden",
+      expiresAt: Date.now() + HOUR,
+      actor: SYSTEM,
+    });
+    const { token, invitationId } = await staff("sam").mutation(
+      api.orgs.invite,
+      { orgId: "acme", target: "vic@example.com", role: "viewer" },
+    );
+    return { ...env, token, invitationId };
+  }
+
+  test("an invitation made through a hidden grant is not in the owner's listInvitations", async () => {
+    const { customer, staff, invitationId } = await hiddenSupportInvite();
+    const ids = (list: { invitationId: string }[]) =>
+      list.map((i) => i.invitationId);
+    const owner = await customer("olga").query(api.orgs.invitations, {
+      orgId: "acme",
+    });
+    expect(ids(owner)).not.toContain(invitationId);
+    // Sam lists through his staff-issuer support grant: the admin view.
+    const admin = await staff("sam").query(api.orgs.invitations, {
+      orgId: "acme",
+    });
+    expect(ids(admin)).toContain(invitationId);
+  });
+
+  test("accepting an invitation made through a hidden grant writes nothing the owner sees", async () => {
+    const { customer, audit, token, invitationId } =
+      await hiddenSupportInvite();
+    await customer("vic", {
+      email: "vic@example.com",
+      emailVerified: true,
+    }).mutation(api.orgs.acceptInvitation, { token });
+    const written = (await audit("org", "acme")).filter(
+      (e) =>
+        (e as { invitationId?: string }).invitationId === invitationId ||
+        e.subject === "vic",
+    );
+    expect(written.map((e) => e.action).sort()).toEqual([
+      "invitation.accepted",
+      "invitation.created",
+      "member.assigned",
+    ]);
+    for (const e of written) {
+      expect(e).toMatchObject({ actingGrantVisibility: "hidden" });
+    }
+    const ownerSees = (
+      await customer("olga").query(api.orgs.audit, {
+        orgId: "acme",
+        paginationOpts: page,
+      })
+    ).page.filter(
+      (e: { invitationId?: string; subject?: string }) =>
+        e.invitationId === invitationId || e.subject === "vic",
+    );
+    expect(ownerSees).toEqual([]);
+  });
+
+  test("an invitation made through an afterClose grant shows to the owner once the grant closes", async () => {
+    const { seed, customer, t } = setup();
+    await seed.scope("org", "acme", { subject: "olga", role: "admin" });
+    // Gil, a customer sign-in, holds a break-glass admin grant.
+    const grantId = await t.mutation(internal.staff.openBreakglass, {
+      orgId: "acme",
+      subject: "gil",
+      role: "admin",
+      durationMs: HOUR,
+    });
+    const { invitationId } = await customer("gil").mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "vic@example.com",
+      role: "viewer",
+    });
+    const ownerSees = async () =>
+      (
+        await customer("olga").query(api.orgs.invitations, { orgId: "acme" })
+      ).map((i: { invitationId: string }) => i.invitationId);
+    expect(await ownerSees()).not.toContain(invitationId);
+    await customer("gil").mutation(api.orgs.closeGrant, {
+      orgId: "acme",
+      grantId,
+    });
+    expect(await ownerSees()).toContain(invitationId);
+  });
+
   test("closeGrant: the grants permission or the grant's own subject", async () => {
     const { seed, customer, staff, t, component } = setup();
     await seed.scope("org", "acme", { subject: "alice", role: "admin" });

@@ -158,6 +158,7 @@ The scope's invitations, newest first, at most 200. It works from a query, mutat
 **Behaviour:**
 
 - The same sides as [`listGrants`](grants.md#listgrants): through staff reach, or a grant whose kind declares `issuers` the scope kind doesn't accept, every invitation. Through anything else, the owner view: an invitation carrying a grant of a `"hidden"` kind never appears, and one carrying an `"afterClose"` grant appears only once the grant it opened is closed (an invitation never accepted opened none).
+- An invitation created through a grant remembers that grant: the owner view leaves it out while the grant would be hidden (`"hidden"` always, `"afterClose"` until it closes), and every entry its acceptance writes is stamped with it.
 
 ## `Invitation`
 
