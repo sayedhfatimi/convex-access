@@ -154,7 +154,7 @@ describe("owner invariants", () => {
     ).toMatchObject({ membership: { role: "viewer", isOwner: true } });
   });
 
-  test("transfer to a non-member or a suspended member is CONFLICT/NOT_FOUND", async () => {
+  test("transfer to a non-member or a suspended member is CONFLICT", async () => {
     const t = await setup();
     const bob = { ...org, subject: "bob", actor: sys };
     expect(
@@ -165,7 +165,7 @@ describe("owner invariants", () => {
           actor: sys,
         }),
       ),
-    ).toBe("NOT_FOUND");
+    ).toBe("CONFLICT");
     await t.mutation(api.members.assign, { ...bob, role: "editor" });
     await t.mutation(api.members.suspend, bob);
     expect(
@@ -177,6 +177,43 @@ describe("owner invariants", () => {
         }),
       ),
     ).toBe("CONFLICT");
+  });
+
+  test("transfer on a missing scope is NOT_FOUND", async () => {
+    const t = make();
+    expect(
+      await code(
+        t.mutation(api.members.transferOwnership, {
+          ...org,
+          to: "bob",
+          actor: sys,
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+  });
+
+  test("transfer on an ownerless scope sets the flag with from null", async () => {
+    const t = make();
+    await t.mutation(api.scopes.create, { ...org, actor: sys });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "editor",
+      actor: sys,
+    });
+    await t.mutation(api.members.transferOwnership, {
+      ...org,
+      to: "bob",
+      actor: sys,
+    });
+    expect(
+      await t.query(api.members.get, { ...org, subject: "bob" }),
+    ).toMatchObject({ role: "editor", isOwner: true });
+    expect((await auditOf(t)).at(-1)).toMatchObject({
+      action: "owner.transferred",
+      subject: "bob",
+      metadata: { from: null },
+    });
   });
 
   test("transfer to the current owner is CONFLICT", async () => {
