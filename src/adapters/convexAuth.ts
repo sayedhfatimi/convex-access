@@ -1,0 +1,55 @@
+import { componentsGeneric, type FunctionReference } from "convex/server";
+import { normalizeIssuer } from "../shared/issuer";
+import type { Caller } from "../shared/types";
+import { readIdentity } from "./identity";
+import type { Adapter } from "./types";
+
+export type { Adapter } from "./types";
+
+/** The slice of the `@convex-dev/auth` component this adapter calls. Pass `components.auth`. */
+export type ConvexAuthComponent = {
+  public: {
+    getSession: FunctionReference<
+      "query",
+      "internal",
+      { sessionId: string },
+      { userId: string } | null
+    >;
+  };
+};
+
+/**
+ * Adapter for Convex Auth 2.x. The identity's subject is the session id; the
+ * user comes from the component's `getSession`. A missing session (signed
+ * out, revoked) is `null`. Convex Auth exposes no verification time, so
+ * `verifiedAt` is never set. Errors from the component query propagate: a
+ * broken component is not "signed out".
+ */
+export function convexAuth(
+  opts: { component?: ConvexAuthComponent } = {},
+): Adapter {
+  return async ({ auth, runQuery }) => {
+    const identity = await readIdentity(auth);
+    if (!identity) return null;
+    if (!runQuery) {
+      throw new Error(
+        "convex-access: the convexAuth adapter needs a query, mutation or action context with runQuery",
+      );
+    }
+    const component =
+      opts.component ??
+      (componentsGeneric() as unknown as { auth: ConvexAuthComponent }).auth;
+    const sessionId = identity.subject;
+    const session = await runQuery(component.public.getSession, { sessionId });
+    if (!session) return null;
+    const caller: Caller = {
+      subject: session.userId,
+      issuer: normalizeIssuer(identity.issuer),
+      sessionId,
+    };
+    if (identity.email !== undefined) caller.email = identity.email;
+    if (identity.emailVerified !== undefined)
+      caller.emailVerified = identity.emailVerified;
+    return caller;
+  };
+}
