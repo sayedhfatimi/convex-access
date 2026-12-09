@@ -93,7 +93,7 @@ The policy is plain data, checked twice. TypeScript rejects a permission, role o
 
 A scope is where a role is held: one org, one team, or the whole app. A scope kind is the template for those scopes. Each kind has:
 
-- `issuers`: the token issuers it accepts. A caller whose issuer is not listed holds nothing in the kind, whatever rows exist. Use your provider's issuer URL; a trailing slash is ignored.
+- `issuers`: the token issuers it accepts. A caller whose issuer is not listed holds nothing in the kind, whatever rows exist. Use your provider's issuer URL; a trailing slash is ignored. If you build it from an environment variable, `defineAccess` throws when the variable is unset on the deployment, rather than letting an issuer like `undefined/oauth` deny everyone.
 - `permissions`: the kind's vocabulary. Every other name in the kind must be one of these.
 - `roles`: each with a `rank` and the permissions it `can` use. A pattern is an exact name, `"projects.*"` or `"*"`.
 - `owner` (optional): makes the kind owned. Each scope then has exactly one owner, who also holds `ownerCan`. See [Ownership](../ownership.md).

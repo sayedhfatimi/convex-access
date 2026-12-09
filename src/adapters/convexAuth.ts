@@ -32,7 +32,7 @@ export type ConvexAuthComponent = {
 export function convexAuth(
   opts: { component?: ConvexAuthComponent; issuers?: readonly string[] } = {},
 ): Adapter {
-  const accepts = issuerFilter(opts.issuers);
+  const accepts = issuerFilter("convexAuth", opts.issuers);
   return async ({ auth, runQuery }) => {
     const identity = await readIdentity(auth);
     if (!identity || !accepts(identity.issuer)) return null;

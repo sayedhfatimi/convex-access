@@ -81,6 +81,62 @@ describe("validatePolicy", () => {
     expect(() => validatePolicy(p)).toThrow(/org.*issuer/);
   });
 
+  describe("an issuer built from an unset env var", () => {
+    // `${process.env.X}/oauth` with X unset; `String(null)`; a blank var.
+    const unset = [
+      "undefined/oauth",
+      "undefined/components/auth",
+      "undefined",
+      "null",
+      "null/",
+      "https://undefined/oauth",
+      "https://undefined.clerk.accounts.dev",
+      "https://api.workos.com/user_management/undefined",
+      "https://api.workos.com/user_management/null/",
+      "",
+      "   ",
+    ];
+
+    it("is rejected on a scope kind, naming the kind and the env var", () => {
+      for (const issuer of unset) {
+        const p = base();
+        kind(p, "org").issuers = ["https://customer", issuer];
+        expect(() => validatePolicy(p), issuer).toThrow(
+          /scope kind "org".*environment variable.*unset/,
+        );
+      }
+    });
+
+    it("is rejected on a grant kind, naming the grant kind", () => {
+      for (const issuer of unset) {
+        const p = base();
+        (p.grants as NonNullable<Policy["grants"]>).support = {
+          issuers: [issuer],
+          maxDurationMs: 60_000,
+        };
+        expect(() => validatePolicy(p), issuer).toThrow(
+          /grant kind "support".*environment variable.*unset/,
+        );
+      }
+    });
+
+    it("quotes the issuer it rejected", () => {
+      const p = base();
+      kind(p, "org").issuers = ["undefined/oauth"];
+      expect(() => validatePolicy(p)).toThrow(/"undefined\/oauth"/);
+    });
+
+    it("leaves real issuers that merely contain the words alone", () => {
+      const p = base();
+      kind(p, "org").issuers = [
+        "https://undefined-labs.example.com",
+        "https://auth.example.com/nullable",
+        "app:apikey",
+      ];
+      expect(() => validatePolicy(p)).not.toThrow();
+    });
+  });
+
   it("rejects a rank that isn't a positive integer", () => {
     for (const rank of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       const p = base();

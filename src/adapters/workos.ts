@@ -20,7 +20,7 @@ export type { Adapter } from "./types.js";
  * returns `null` for any other, so `combine` can pick an adapter by issuer.
  */
 export function workos(opts: { issuers?: readonly string[] } = {}): Adapter {
-  const accepts = issuerFilter(opts.issuers);
+  const accepts = issuerFilter("workos", opts.issuers);
   return async ({ auth }) => {
     const identity = await readIdentity(auth);
     if (!identity || !accepts(identity.issuer)) return null;

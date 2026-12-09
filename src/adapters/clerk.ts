@@ -35,7 +35,7 @@ export function clerk(
   if (!Number.isFinite(tokenLifetimeMs) || tokenLifetimeMs < 0) {
     throw new Error("clerk(): tokenLifetimeMs must be a finite number >= 0");
   }
-  const accepts = issuerFilter(opts.issuers);
+  const accepts = issuerFilter("clerk", opts.issuers);
   return async ({ auth }) => {
     const identity = await readIdentity(auth);
     if (!identity || !accepts(identity.issuer)) return null;

@@ -1,5 +1,5 @@
 import type { Auth, UserIdentity } from "convex/server";
-import { normalizeIssuer } from "../shared/issuer.js";
+import { issuerProblem, normalizeIssuer } from "../shared/issuer.js";
 
 /** `getUserIdentity()`, with a throw (an HTTP action without a token) read as signed out. */
 export async function readIdentity(auth: Auth): Promise<UserIdentity | null> {
@@ -36,11 +36,17 @@ export function readEmailVerified(identity: UserIdentity): boolean | undefined {
 /**
  * The adapter's `issuers` option as a test: `undefined` accepts every issuer;
  * a list accepts only the issuers on it, compared without trailing slashes.
+ * Throws, naming the adapter, on an issuer an unset env var left behind.
  */
 export function issuerFilter(
+  adapter: string,
   issuers: readonly string[] | undefined,
 ): (issuer: string) => boolean {
   if (issuers === undefined) return () => true;
+  for (const issuer of issuers) {
+    const problem = issuerProblem(issuer);
+    if (problem !== null) throw new Error(`${adapter}(): issuers ${problem}`);
+  }
   const allowed = new Set(issuers.map(normalizeIssuer));
   return (issuer) => allowed.has(normalizeIssuer(issuer));
 }

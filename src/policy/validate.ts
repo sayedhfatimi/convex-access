@@ -1,4 +1,4 @@
-import { normalizeIssuer } from "../shared/issuer.js";
+import { issuerProblem, normalizeIssuer } from "../shared/issuer.js";
 import { allows } from "../shared/match.js";
 import type { GrantKindDef, Policy, ScopeKindDef } from "./types.js";
 
@@ -15,11 +15,11 @@ function fail(message: string): never {
 }
 
 function normalizeIssuers(where: string, issuers: readonly string[]): string[] {
-  const out = issuers.map(normalizeIssuer);
-  if (out.some((issuer) => issuer === "")) {
-    fail(`${where} has an empty issuer`);
+  for (const issuer of issuers) {
+    const problem = issuerProblem(issuer);
+    if (problem !== null) fail(`${where} ${problem}`);
   }
-  return out;
+  return issuers.map(normalizeIssuer);
 }
 
 /**

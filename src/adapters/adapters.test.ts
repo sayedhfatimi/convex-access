@@ -282,6 +282,21 @@ describe("issuers option", () => {
       await both({ auth: authWith(id({ issuer: "https://other" })) }),
     ).toBeNull();
   });
+  it("each adapter rejects an issuer built from an unset env var", () => {
+    const make: [string, (issuers: string[]) => Adapter][] = [
+      ["clerk", (issuers) => clerk({ issuers })],
+      ["workos", (issuers) => workos({ issuers })],
+      ["convexAuth", (issuers) => convexAuth({ issuers })],
+    ];
+    for (const [name, build] of make) {
+      for (const bad of ["undefined/oauth", "https://x/null", "", " "]) {
+        expect(() => build([CLERK, bad]), `${name} ${bad}`).toThrow(
+          new RegExp(`${name}\\(\\).*environment variable.*unset`),
+        );
+      }
+      expect(() => build([CLERK])).not.toThrow();
+    }
+  });
   it("an empty list accepts no issuer", async () => {
     expect(
       await clerk({ issuers: [] })({ auth: authWith(id({ issuer: CLERK })) }),
