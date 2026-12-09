@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Caller, Lookup } from "../shared/types";
+import type { Caller, Lookup } from "../shared/types.js";
 import {
   canAssign,
   type Decision,
@@ -7,8 +7,8 @@ import {
   evaluate,
   holdings,
   isFresh,
-} from "./evaluate";
-import { definePolicy, type ScopeKindDef } from "./types";
+} from "./evaluate.js";
+import { definePolicy, type ScopeKindDef } from "./types.js";
 
 const policy = definePolicy({
   scopes: {

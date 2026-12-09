@@ -1,10 +1,10 @@
 import type { Auth, UserIdentity } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clerk } from "./clerk";
-import { combine } from "./combine";
-import { convexAuth } from "./convexAuth";
-import type { Adapter, AdapterCtx } from "./types";
-import { workos } from "./workos";
+import { clerk } from "./clerk.js";
+import { combine } from "./combine.js";
+import { convexAuth } from "./convexAuth.js";
+import type { Adapter, AdapterCtx } from "./types.js";
+import { workos } from "./workos.js";
 
 const authWith = (identity: unknown): Auth =>
   ({ getUserIdentity: async () => identity }) as unknown as Auth;

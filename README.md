@@ -97,8 +97,8 @@ Everything is at [convex-access.dev](https://convex-access.dev/), and the same p
 ## Development
 
 - `bun install`
-- `bun run check` runs Biome, `tsc --noEmit` for `src` and `example/convex`, and the vitest suite (`vitest run --typecheck`).
-- `bun run build` emits `dist`.
+- `bun run check` runs Biome, `tsc --noEmit` for `src` and `example/convex`, the vitest suite (`vitest run --typecheck`) and `bun run smoke:esm`.
+- `bun run build` emits `dist`. `bun run smoke:esm` builds and then loads every runtime entry of `dist` with Node's own ESM loader, which needs the `.js` on every relative import.
 - `bun run build:codegen` regenerates `src/component/_generated` and `example/convex/_generated`, then builds. It needs a Convex deployment, so run it against a local deployment after you change a component function. The generated files are committed, and CI relies on them instead of running codegen.
 - Tests register the component with `register(t)` from `@sayedhfatimi/convex-access/test` and sign in with `t.withIdentity({ issuer, subject })`.
 - Every code sample in the README and `docs/` is copied from a type-checked file in `example/convex`, and a test fails when one drifts.

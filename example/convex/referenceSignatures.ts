@@ -31,8 +31,8 @@ import type {
   SystemOptions,
 } from "../../src/client/index.js";
 import type { ComponentApi } from "../../src/component/_generated/component.js";
-import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
-import type { ACCESS_MEMBERS, Equals, Expect } from "./referenceNames";
+import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server.js";
+import type { ACCESS_MEMBERS, Equals, Expect } from "./referenceNames.js";
 
 /**
  * The documented signatures. Each member is copied verbatim into

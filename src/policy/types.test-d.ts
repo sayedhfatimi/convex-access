@@ -6,7 +6,7 @@ import {
   type PermissionOf,
   type Policy,
   type RoleOf,
-} from "./types";
+} from "./types.js";
 
 const policy = definePolicy({
   scopes: {

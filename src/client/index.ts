@@ -1,4 +1,4 @@
-import type { Adapter } from "../adapters/types";
+import type { Adapter } from "../adapters/types.js";
 import type { ComponentApi } from "../component/_generated/component.js";
 import type {
   GrantKindDef,
@@ -8,15 +8,15 @@ import type {
   RoleOf,
   ScopeKindDef,
   ValidatePolicy,
-} from "../policy/types";
-import { validatePolicy } from "../policy/validate";
-import type { AccessErrorCode, Caller, ScopeRef } from "../shared/types";
+} from "../policy/types.js";
+import { validatePolicy } from "../policy/validate.js";
+import type { AccessErrorCode, Caller, ScopeRef } from "../shared/types.js";
 import {
   type AdminMethods,
   adminMethods,
   type ChangeCtx,
   type RunMutationCtx,
-} from "./admin";
+} from "./admin.js";
 import {
   type CallerCtx,
   checkedCaller,
@@ -24,7 +24,7 @@ import {
   type ResolveSubject,
   type RunQueryCtx,
   resolveCaller,
-} from "./caller";
+} from "./caller.js";
 import {
   type CheckResult,
   type Compiled,
@@ -34,11 +34,11 @@ import {
   requireCheck,
   scopeRef,
   standing,
-} from "./checks";
-import { type SystemAccess, systemMethods } from "./system";
+} from "./checks.js";
+import { type SystemAccess, systemMethods } from "./system.js";
 
-export { combine } from "../adapters/combine";
-export type { Adapter, AdapterCtx } from "../adapters/types";
+export { combine } from "../adapters/combine.js";
+export type { Adapter, AdapterCtx } from "../adapters/types.js";
 export {
   type AdminPermissions,
   DEFAULT_ADMIN_PERMISSIONS,
@@ -53,9 +53,9 @@ export {
   type RoleOf,
   type ScopeKindDef,
   type ValidatePolicy,
-} from "../policy/types";
-export { accessError } from "../shared/errors";
-export { allows } from "../shared/match";
+} from "../policy/types.js";
+export { accessError } from "../shared/errors.js";
+export { allows } from "../shared/match.js";
 export type {
   AccessErrorCode,
   Actor,
@@ -64,7 +64,7 @@ export type {
   GrantVisibility,
   Lookup,
   ScopeRef,
-} from "../shared/types";
+} from "../shared/types.js";
 export type {
   AcceptCheck,
   AcceptResult,
@@ -81,21 +81,21 @@ export type {
   Member,
   MyScope,
   RunMutationCtx,
-} from "./admin";
+} from "./admin.js";
 export type {
   CallerCtx,
   ResolveCtx,
   ResolveSubject,
   RunQueryCtx,
-} from "./caller";
-export type { CheckResult, Permissions, Via } from "./checks";
+} from "./caller.js";
+export type { CheckResult, Permissions, Via } from "./checks.js";
 export type {
   SystemAcceptCheck,
   SystemAccess,
   SystemCtx,
   SystemInvitee,
   SystemOptions,
-} from "./system";
+} from "./system.js";
 
 /** Every code an access error carries in `error.data.code`. */
 export const ACCESS_ERROR_CODES = [

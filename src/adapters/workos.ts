@@ -1,15 +1,15 @@
-import { normalizeIssuer } from "../shared/issuer";
-import type { Caller } from "../shared/types";
+import { normalizeIssuer } from "../shared/issuer.js";
+import type { Caller } from "../shared/types.js";
 import {
   claim,
   isNumber,
   issuerFilter,
   readEmailVerified,
   readIdentity,
-} from "./identity";
-import type { Adapter } from "./types";
+} from "./identity.js";
+import type { Adapter } from "./types.js";
 
-export type { Adapter } from "./types";
+export type { Adapter } from "./types.js";
 
 /**
  * Adapter for WorkOS AuthKit. `verifiedAt` is the sign-in time (`auth_time`),

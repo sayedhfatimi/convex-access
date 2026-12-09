@@ -1,4 +1,4 @@
-import type { GrantVisibility } from "../shared/types";
+import type { GrantVisibility } from "../shared/types.js";
 
 /** A permission name, a `"resource.*"` wildcard, or `"*"` (everything in the kind). */
 export type Pattern<P extends string = string> = P | `${string}.*` | "*";

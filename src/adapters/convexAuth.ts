@@ -1,10 +1,10 @@
 import { componentsGeneric, type FunctionReference } from "convex/server";
-import { normalizeIssuer } from "../shared/issuer";
-import type { Caller } from "../shared/types";
-import { issuerFilter, readIdentity } from "./identity";
-import type { Adapter } from "./types";
+import { normalizeIssuer } from "../shared/issuer.js";
+import type { Caller } from "../shared/types.js";
+import { issuerFilter, readIdentity } from "./identity.js";
+import type { Adapter } from "./types.js";
 
-export type { Adapter } from "./types";
+export type { Adapter } from "./types.js";
 
 /** The slice of the `@convex-dev/auth` component this adapter calls. Pass `components.auth`. */
 export type ConvexAuthComponent = {

@@ -3,10 +3,10 @@
  * from `ctx.auth` through `access`; the generic probes are internal.
  */
 import { v } from "convex/values";
-import type { Access } from "../../src/client";
-import type { Policy } from "../../src/policy/types";
-import { internalQuery, query } from "./_generated/server";
-import { access, accessByUser } from "./access";
+import type { Access } from "../../src/client/index.js";
+import type { Policy } from "../../src/policy/types.js";
+import { internalQuery, query } from "./_generated/server.js";
+import { access, accessByUser } from "./access.js";
 
 /** The bots an org member may see. */
 export const orgBots = query({

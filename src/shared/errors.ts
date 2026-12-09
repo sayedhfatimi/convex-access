@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { AccessErrorCode } from "./types";
+import type { AccessErrorCode } from "./types.js";
 
 export function accessError(
   code: AccessErrorCode,

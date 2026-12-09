@@ -5,7 +5,7 @@ import {
   CONFIG,
   CONTEXTS,
   SYSTEM_MEMBERS,
-} from "./referenceNames";
+} from "./referenceNames.js";
 
 const raw = (glob: Record<string, unknown>) => glob as Record<string, string>;
 const load = (glob: Record<string, unknown>) => Object.values(raw(glob));

@@ -4,8 +4,8 @@
  * actions, never in a public function a user can call.
  */
 import { v } from "convex/values";
-import { internalMutation } from "./_generated/server";
-import { access } from "./access";
+import { internalMutation } from "./_generated/server.js";
+import { access } from "./access.js";
 
 const vPlatformRole = v.union(
   v.literal("super_admin"),

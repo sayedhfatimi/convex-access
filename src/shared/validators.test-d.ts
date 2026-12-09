@@ -1,12 +1,12 @@
 import type { Infer } from "convex/values";
 import { expectTypeOf, it } from "vitest";
-import type { Actor, AuditAction, Caller, GrantVisibility } from "./types";
+import type { Actor, AuditAction, Caller, GrantVisibility } from "./types.js";
 import type {
   vActor,
   vAuditAction,
   vCaller,
   vGrantVisibility,
-} from "./validators";
+} from "./validators.js";
 
 it("validators mirror the TS types", () => {
   expectTypeOf<Infer<typeof vActor>>().toEqualTypeOf<Actor>();

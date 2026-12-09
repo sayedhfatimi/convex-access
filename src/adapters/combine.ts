@@ -1,4 +1,4 @@
-import type { Adapter } from "./types";
+import type { Adapter } from "./types.js";
 
 /** Tries each adapter in order and returns the first caller found. */
 export function combine(...adapters: Adapter[]): Adapter {

@@ -1,8 +1,8 @@
 import type { Auth, GenericActionCtx, GenericDataModel } from "convex/server";
-import type { Adapter } from "../adapters/types";
-import { accessError } from "../shared/errors";
-import { normalizeIssuer } from "../shared/issuer";
-import type { Caller } from "../shared/types";
+import type { Adapter } from "../adapters/types.js";
+import { accessError } from "../shared/errors.js";
+import { normalizeIssuer } from "../shared/issuer.js";
+import type { Caller } from "../shared/types.js";
 
 /**
  * Any Convex context that can run a query: query, mutation, action or HTTP

@@ -4,8 +4,8 @@
  */
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
-import { access } from "./access";
+import { internalMutation, mutation, query } from "./_generated/server.js";
+import { access } from "./access.js";
 
 const vOrgRole = v.union(
   v.literal("admin"),

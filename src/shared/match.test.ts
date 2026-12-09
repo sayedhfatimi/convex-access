@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allows } from "./match";
+import { allows } from "./match.js";
 
 describe("allows", () => {
   it("matches a wildcard suffix", () => {

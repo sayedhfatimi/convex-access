@@ -1,6 +1,10 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { vActor, vAuditAction, vGrantVisibility } from "../shared/validators";
+import {
+  vActor,
+  vAuditAction,
+  vGrantVisibility,
+} from "../shared/validators.js";
 
 export default defineSchema({
   scopes: defineTable({

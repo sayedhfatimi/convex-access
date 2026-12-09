@@ -1,5 +1,5 @@
 import type { Auth, UserIdentity } from "convex/server";
-import { normalizeIssuer } from "../shared/issuer";
+import { normalizeIssuer } from "../shared/issuer.js";
 
 /** `getUserIdentity()`, with a throw (an HTTP action without a token) read as signed out. */
 export async function readIdentity(auth: Auth): Promise<UserIdentity | null> {

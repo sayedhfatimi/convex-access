@@ -9,10 +9,10 @@ import {
   wrapDatabaseReader,
   wrapDatabaseWriter,
 } from "convex-helpers/server/rowLevelSecurity";
-import type { CallerCtx } from "../client/caller";
-import type { Access, CheckOf } from "../client/index";
-import type { KindOf, Policy } from "../policy/types";
-import type { Caller, ScopeRef } from "../shared/types";
+import type { CallerCtx } from "../client/caller.js";
+import type { Access, CheckOf } from "../client/index.js";
+import type { KindOf, Policy } from "../policy/types.js";
+import type { Caller, ScopeRef } from "../shared/types.js";
 
 export type { RLSConfig, Rules };
 
