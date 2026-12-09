@@ -159,6 +159,117 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         Name
       >;
     };
+    invitations: {
+      accept: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          email?: string;
+          emailVerified?: boolean;
+          replaceIfBelow: Array<string>;
+          subject: string;
+          tokenHash: string;
+        },
+        | { kind: string; outcome: "membership"; role: string; scopeId: string }
+        | { grantId: string; kind: string; outcome: "grant"; scopeId: string },
+        Name
+      >;
+      create: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          bind: "email" | "bearer" | "hook";
+          expiresAt: number;
+          grant?: {
+            durationMs: number;
+            grantKind: string;
+            reason: string;
+            visibility: "visible" | "afterClose" | "hidden";
+          };
+          kind: string;
+          role: string;
+          scopeId: string;
+          target: string;
+          tokenHash: string;
+        },
+        string,
+        Name
+      >;
+      list: FunctionReference<
+        "query",
+        "internal",
+        {
+          kind: string;
+          scopeId: string;
+          state?: "pending" | "accepted" | "revoked" | "expired";
+        },
+        Array<{
+          bind: "email" | "bearer" | "hook";
+          expiresAt: number;
+          grantKind?: string;
+          invitationId: string;
+          kind: string;
+          role: string;
+          scopeId: string;
+          state: "pending" | "accepted" | "revoked" | "expired";
+          target: string;
+        }>,
+        Name
+      >;
+      peek: FunctionReference<
+        "query",
+        "internal",
+        { tokenHash: string },
+        null | {
+          bind: "email" | "bearer" | "hook";
+          expiresAt: number;
+          grantKind?: string;
+          invitationId: string;
+          kind: string;
+          role: string;
+          scopeId: string;
+          state: "pending" | "accepted" | "revoked" | "expired";
+          target: string;
+        },
+        Name
+      >;
+      revoke: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          invitationId: string;
+        },
+        null,
+        Name
+      >;
+    };
     lookup: {
       get: FunctionReference<
         "query",
