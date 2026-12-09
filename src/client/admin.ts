@@ -14,6 +14,7 @@ import {
   effectiveRank,
   evaluate,
   holdings,
+  isFresh,
 } from "../policy/evaluate";
 import {
   type AdminPermissions,
@@ -490,11 +491,8 @@ async function acting(
   const input = await gather(ctx, core.component, core.compiled, scope, who);
   const check: Check = { permission: adminPermission(kindDef, key) };
   const opts = { grantIssuers: core.compiled.grantIssuers.get(scope.kind) };
-  const { platform: _, ...own } = input;
-  const ownDecision = evaluate(own, check, opts);
-  const decision = passes(ownDecision)
-    ? ownDecision
-    : evaluate(input, check, opts);
+  // `evaluate` reports reach only when no own source passes.
+  const decision = evaluate(input, check, opts);
   if (!passes(decision)) throw forbidden();
   return {
     who,
@@ -706,8 +704,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       const freshWithin = opts?.freshWithin;
       if (
         freshWithin !== undefined &&
-        (who.verifiedAt === undefined ||
-          !(Date.now() - who.verifiedAt <= freshWithin))
+        !isFresh(who.verifiedAt, Date.now(), freshWithin)
       ) {
         throw accessError("REVERIFY", "Verify your sign-in again to continue");
       }

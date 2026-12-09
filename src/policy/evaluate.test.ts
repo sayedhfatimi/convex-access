@@ -6,6 +6,7 @@ import {
   effectiveRank,
   evaluate,
   holdings,
+  isFresh,
 } from "./evaluate";
 import { definePolicy, type ScopeKindDef } from "./types";
 
@@ -779,6 +780,37 @@ describe("evaluate", () => {
     expect(holdings(withReach("manager", ["members.read"])).rank).toBe(4.5);
   });
 
+  it("an own source is reported over reach, even when reach ranks higher", () => {
+    // Staff Sam holds a support grant (admin) in the org and reach (ops).
+    const input = {
+      kind: org,
+      caller: staff(),
+      lookup: grant("admin", "support", NOW + 1, "g_support"),
+      now: NOW,
+      platform: {
+        kindDef: platform,
+        lookup: member("ops"),
+        targetKind: "org",
+      },
+    };
+    const opts = { grantIssuers: { support: ["https://staff"] } };
+    const d = evaluate(input, { permission: "members.manage" }, opts);
+    expect(d).toMatchObject({
+      allowed: true,
+      via: "grant",
+      grantId: "g_support",
+      role: "admin",
+      rank: 4,
+    });
+    // Reach still answers when no own source passes.
+    const viewer = evaluate(
+      { ...input, lookup: grant("viewer", "support", NOW + 1) },
+      { permission: "members.manage" },
+      opts,
+    );
+    expect(viewer).toMatchObject({ via: "reach", role: "ops", rank: 4.5 });
+  });
+
   it("ownerCan stays owner-only", () => {
     const star: ScopeKindDef = {
       ...org,
@@ -887,6 +919,29 @@ describe("evaluate", () => {
         freshWithin: 5_000,
       }),
     ).toEqual(DENIED);
+  });
+
+  it("freshWithin: a verifiedAt in the future or not finite is stale", () => {
+    const lookup = member("admin");
+    const check = { permission: "members.manage" };
+    const at = (verifiedAt: number) =>
+      inOrg(customer({ verifiedAt }), lookup, check, { freshWithin: 5_000 });
+    // Up to a minute of clock skew is tolerated.
+    expect(allowed(at(NOW + 60_000))).toBe(true);
+    expect(at(NOW + 60_001)).toBe("reverify");
+    expect(at(NOW + 10 * 365 * 86_400_000)).toBe("reverify");
+    expect(at(Number.NaN)).toBe("reverify");
+    expect(at(Number.POSITIVE_INFINITY)).toBe("reverify");
+    expect(at(Number.NEGATIVE_INFINITY)).toBe("reverify");
+  });
+
+  it("isFresh is the one freshness rule", () => {
+    expect(isFresh(NOW - 1_000, NOW, 1_000)).toBe(true);
+    expect(isFresh(NOW - 1_001, NOW, 1_000)).toBe(false);
+    expect(isFresh(undefined, NOW, 1_000)).toBe(false);
+    expect(isFresh(NOW + 60_000, NOW, 1_000)).toBe(true);
+    expect(isFresh(NOW + 60_001, NOW, 1_000)).toBe(false);
+    expect(isFresh(Number.NaN, NOW, 1_000)).toBe(false);
   });
 });
 

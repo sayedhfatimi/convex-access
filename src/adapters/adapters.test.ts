@@ -42,6 +42,18 @@ describe("clerk", () => {
     expect(d?.verifiedAt).toBe(5_000_000 - 600_000 - 420_000);
   });
 
+  it("refuses a token lifetime that is negative or not finite", () => {
+    for (const tokenLifetimeMs of [
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]) {
+      expect(() => clerk({ tokenLifetimeMs })).toThrow(/tokenLifetimeMs/);
+    }
+    expect(() => clerk({ tokenLifetimeMs: 0 })).not.toThrow();
+  });
+
   it("takes the smallest non-negative entry", async () => {
     const c = await clerk()({
       auth: authWith(id({ fva: [10, 2], iat: 1000 })),
