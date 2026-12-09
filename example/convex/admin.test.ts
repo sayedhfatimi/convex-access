@@ -1086,6 +1086,25 @@ describe("grants and lists", () => {
     expect(ownerSees).toEqual([]);
   });
 
+  test("revoking an invitation made through a hidden grant writes nothing the owner sees", async () => {
+    const { seed, customer, invitationId } = await hiddenSupportInvite();
+    // Adam, a customer admin acting through his membership, revokes it.
+    await seed.member("org", "acme", "adam", "admin");
+    await customer("adam").mutation(api.orgs.revokeInvitation, {
+      orgId: "acme",
+      invitationId,
+    });
+    const ownerSees = (
+      await customer("olga").query(api.orgs.audit, {
+        orgId: "acme",
+        paginationOpts: page,
+      })
+    ).page.filter(
+      (e: { invitationId?: string }) => e.invitationId === invitationId,
+    );
+    expect(ownerSees).toEqual([]);
+  });
+
   test("an invitation made through an afterClose grant shows to the owner once the grant closes", async () => {
     const { seed, customer, t } = setup();
     await seed.scope("org", "acme", { subject: "olga", role: "admin" });

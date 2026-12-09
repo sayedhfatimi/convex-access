@@ -373,7 +373,16 @@ export const revoke = mutation({
         reason,
         metadata: withAppMetadata(undefined, metadata),
       },
-      await actingGrant(ctx, actingGrantIds),
+      // As with acceptance: hidden as long as the creator's acting grant is.
+      strictest([
+        inv.actingGrantVisibility === undefined
+          ? undefined
+          : {
+              grantId: inv.actingGrantId,
+              visibility: inv.actingGrantVisibility,
+            },
+        await actingGrant(ctx, actingGrantIds),
+      ]),
     );
     return null;
   },
