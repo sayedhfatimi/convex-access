@@ -34,14 +34,22 @@ export const bootstrap = internalMutation({
 });
 
 export const assignStaff = internalMutation({
-  args: {
-    subject: v.string(),
-    role: vPlatformRole,
-    allowSignedIn: v.optional(v.boolean()),
-  },
-  handler: async (ctx, { subject, role, allowSignedIn }) =>
+  args: { subject: v.string(), role: vPlatformRole },
+  handler: async (ctx, { subject, role }) =>
     await access
-      .asSystem("staff-admin", "staff role change", { allowSignedIn })
+      .asSystem("staff-admin", "staff role change")
+      .assign(ctx, platform, subject, role),
+});
+
+/**
+ * The same change, opted in to run inside a signed-in call. `allowSignedIn`
+ * is hard-coded per function, never taken from args.
+ */
+export const assignStaffSignedIn = internalMutation({
+  args: { subject: v.string(), role: vPlatformRole },
+  handler: async (ctx, { subject, role }) =>
+    await access
+      .asSystem("staff-admin", "staff role change", { allowSignedIn: true })
       .assign(ctx, platform, subject, role),
 });
 

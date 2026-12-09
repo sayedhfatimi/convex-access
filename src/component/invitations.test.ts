@@ -249,7 +249,8 @@ describe("invitations", () => {
 
   test("acceptance never touches the owner flag and refuses a suspended member", async () => {
     const t = await setup();
-    const a = createArgs({ role: "admin" });
+    // Created by the system: nobody accepts their own invitation.
+    const a = createArgs({ role: "admin", actor: sys });
     await t.mutation(api.invitations.create, a);
     await t.mutation(
       api.invitations.accept,
@@ -468,5 +469,57 @@ describe("invitations", () => {
     });
     const [entry] = await auditOf(t, "invitation.revoked");
     expect(entry).toMatchObject({ reason: "sent to the wrong person" });
+  });
+
+  test("the invitation's creator can't accept it: not as a membership, not as a grant", async () => {
+    const t = await setup();
+    const membership = createArgs({ actor: user("sam") });
+    await t.mutation(api.invitations.create, membership);
+    expect(
+      await code(
+        t.mutation(
+          api.invitations.accept,
+          acceptArgs(membership.tokenHash, {
+            subject: "sam",
+            actor: user("sam"),
+          }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    const renewal = createArgs({
+      actor: user("sam"),
+      grant: {
+        grantKind: "support",
+        reason: "renew",
+        durationMs: HOUR,
+        visibility: "visible",
+      },
+    });
+    await t.mutation(api.invitations.create, renewal);
+    expect(
+      await code(
+        t.mutation(
+          api.invitations.accept,
+          acceptArgs(renewal.tokenHash, { subject: "sam", actor: sys }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(await auditOf(t, "invitation.accepted")).toHaveLength(0);
+    // Someone else accepts it fine.
+    await t.mutation(api.invitations.accept, acceptArgs(renewal.tokenHash));
+  });
+
+  test("get returns an invitation's view by id, never its hash", async () => {
+    const t = await setup();
+    const args = createArgs({ role: "viewer" });
+    const id = await t.mutation(api.invitations.create, args);
+    const view = await t.query(api.invitations.get, { invitationId: id });
+    expect(view).toMatchObject({
+      invitationId: id,
+      ...org,
+      role: "viewer",
+      state: "pending",
+    });
+    expect(JSON.stringify(view)).not.toContain(args.tokenHash);
   });
 });

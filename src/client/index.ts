@@ -166,6 +166,11 @@ export interface Access<Pol extends Policy>
  * The app-side client. Build one with `defineAccess`. Every check and
  * change derives the caller from `ctx` through the adapter; none takes a
  * subject. The only path with no caller is `asSystem`.
+ *
+ * The change and list methods (`assign`, `invite`, `listAudit`, ...) are own
+ * properties the constructor assigns, not prototype methods: a subclass that
+ * overrides one is shadowed by the constructor's assignment. Wrap the
+ * instance instead of subclassing it to change them.
  */
 // biome-ignore lint/suspicious/noUnsafeDeclarationMerging: the constructor assigns every member of the merged AdminMethods interface (Object.assign).
 export class Access<Pol extends Policy> {

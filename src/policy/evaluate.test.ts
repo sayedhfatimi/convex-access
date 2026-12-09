@@ -611,12 +611,71 @@ describe("evaluate", () => {
       ],
       rank: 4,
     });
-    // When both allow, membership wins the report.
+    // When both allow, the higher-ranked source (the grant) is reported.
     expect(inOrg(customer(), both, { atLeast: "viewer" })).toMatchObject({
       allowed: true,
-      role: "viewer",
-      via: "membership",
+      role: "admin",
+      via: "grant",
+      grantId: "g2",
     });
+  });
+
+  it("the reported source is the one that sets the ceiling", () => {
+    const kind: ScopeKindDef = {
+      ...org,
+      roles: {
+        ...org.roles,
+        manager: { rank: 3, can: ["members.*", "bots.read"] },
+      },
+    };
+    const lookup: Lookup = {
+      membership: { role: "manager", isOwner: false, suspended: false },
+      grants: [
+        {
+          grantId: "g7",
+          role: "admin",
+          grantKind: "breakglass",
+          expiresAt: NOW + 1,
+        },
+      ],
+    };
+    const d = evaluate(
+      { kind, caller: customer(), lookup, now: NOW },
+      { permission: "members.manage" },
+    );
+    expect(d).toMatchObject({
+      allowed: true,
+      via: "grant",
+      role: "admin",
+      grantId: "g7",
+      rank: 4,
+    });
+    // Equal ranks keep the precedence: membership before grant.
+    const tie: Lookup = {
+      membership: { role: "admin", isOwner: false, suspended: false },
+      grants: lookup.grants,
+    };
+    expect(
+      evaluate(
+        { kind, caller: customer(), lookup: tie, now: NOW },
+        { permission: "members.manage" },
+      ),
+    ).toMatchObject({ via: "membership", role: "admin", rank: 4 });
+    // The owner (Infinity) always wins over a grant.
+    expect(
+      evaluate(
+        {
+          kind,
+          caller: customer(),
+          lookup: {
+            ...lookup,
+            membership: { role: "viewer", isOwner: true, suspended: false },
+          },
+          now: NOW,
+        },
+        { permission: "bots.read" },
+      ),
+    ).toMatchObject({ via: "membership", role: "viewer", isOwner: true });
   });
 
   it("decision rank counts only the sources that pass the check", () => {
@@ -637,10 +696,11 @@ describe("evaluate", () => {
     if (d === "reverify") throw new Error("unexpected reverify");
     expect(effectiveRank(d)).toBe(4);
     expect(canAssign(org, effectiveRank(d), "admin")).toBe(true);
-    // Both hold bots.read; the best passing source counts.
+    // Both hold bots.read; the best passing source counts and is reported.
     expect(inOrg(customer(), both, { permission: "bots.read" })).toMatchObject({
-      role: "viewer",
-      via: "membership",
+      role: "admin",
+      via: "grant",
+      grantId: "g3",
       rank: 4,
     });
 

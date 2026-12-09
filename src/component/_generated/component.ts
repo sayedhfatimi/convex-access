@@ -284,6 +284,23 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         string,
         Name
       >;
+      get: FunctionReference<
+        "query",
+        "internal",
+        { invitationId: string },
+        null | {
+          bind: "email" | "bearer" | "hook";
+          expiresAt: number;
+          grantKind?: string;
+          invitationId: string;
+          kind: string;
+          role: string;
+          scopeId: string;
+          state: "pending" | "accepted" | "revoked" | "expired";
+          target: string;
+        },
+        Name
+      >;
       list: FunctionReference<
         "query",
         "internal",
@@ -568,6 +585,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          member?: { role: string; subject: string };
           metadata?: any;
           owner?: { role: string; subject: string };
           reason?: string;

@@ -6,7 +6,10 @@ import { normalizeIssuer } from "./validate";
 /** The outcome of a check. A denial carries nothing else. */
 export type Decision = {
   allowed: boolean;
-  /** The role behind the access; for reach, the caller's platform role. */
+  /**
+   * The role of the source behind the access (from `evaluate`: the passing
+   * source that sets `rank`); for reach, the caller's platform role.
+   */
   role: string | null;
   isOwner: boolean;
   via: "membership" | "grant" | "baseline" | "reach" | null;
@@ -226,8 +229,9 @@ function decide(winner: Source, held: Source[], rank: number): Decision {
  * through the owner flag). An `atLeast`
  * check passes if the role exists and some membership, grant or baseline
  * source ranks at or above it; the owner passes every one, reach never does.
- * The reported role and `via` come from the first
- * passing source in the order membership, grant, baseline, reach.
+ * The reported role, `via` and `grantId` come from the passing source with
+ * the highest rank (the one that sets the ceiling), ties broken by the
+ * order membership, grant, baseline, reach.
  *
  * `"reverify"` is returned only for a check that would otherwise pass, when
  * `freshWithin` is set and `caller.verifiedAt` is missing or too old.
@@ -252,7 +256,12 @@ export function evaluate(
 
   const held = sources(input, opts);
   const passing = held.filter(passes);
-  const winner = passing[0];
+  // The reported source is the one that sets the ceiling: the highest rank,
+  // ties broken by precedence (membership, grant, baseline, reach).
+  let winner: Source | undefined;
+  for (const s of passing) {
+    if (!winner || s.rank > winner.rank) winner = s;
+  }
   if (!winner) return denied();
 
   if (opts?.freshWithin !== undefined) {
@@ -266,7 +275,7 @@ export function evaluate(
   }
   // Only sources that pass this check lend their rank: a source that doesn't
   // hold the permission (reach included) must not raise the ceiling.
-  return decide(winner, held, Math.max(...passing.map((s) => s.rank)));
+  return decide(winner, held, winner.rank);
 }
 
 /**

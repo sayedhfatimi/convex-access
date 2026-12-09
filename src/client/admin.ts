@@ -148,8 +148,9 @@ export type AssignResult = "assigned" | "changed" | "unchanged";
 export type AdminMethods<Pol extends Policy, Q, M> = {
   /**
    * Create a scope with the caller in it: as owner (an owned kind) or as a
-   * member with `ownerRole`. The caller's issuer must be one the kind
-   * accepts. Singleton kinds are created by the system path only.
+   * member with `ownerRole`, in one change with one `scope.created` entry.
+   * The caller's issuer must be one the kind accepts. Singleton kinds are
+   * created by the system path only.
    */
   createScope<K extends KindOf<Pol>>(
     ctx: M,
@@ -217,14 +218,19 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
    * Accept an invitation as the caller. The caller's issuer must be one the
    * scope kind accepts (a membership) or the grant kind accepts (a grant)
    * [D1]. `bind: "email"` needs the caller's verified email to match;
-   * `bind: "hook"` needs `acceptCheck` to return true.
+   * `bind: "hook"` needs `acceptCheck` to return true. Nobody accepts an
+   * invitation they created (`FORBIDDEN`).
    */
   acceptInvitation(
     ctx: M,
     token: string,
     opts?: { acceptCheck?: AcceptCheck } & ChangeOptions,
   ): Promise<AcceptResult>;
-  /** Revoke an open invitation of this scope (invite permission). */
+  /**
+   * Revoke an open invitation of this scope: the invite permission with the
+   * invited role within the ceiling; a grant invitation also needs the
+   * grants permission.
+   */
   revokeInvitation<K extends KindOf<Pol>>(
     ctx: M,
     scope: ScopeRef<K>,
@@ -607,23 +613,14 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
         issuer: who.issuer,
         role,
       };
-      const extra = defined({ reason: opts.reason, metadata: opts.metadata });
-      await ctx.runMutation(component.scopes.create, {
+      // One mutation, one scope.created entry, the caller as first member.
+      const first = { subject: who.subject, role };
+      return await ctx.runMutation(component.scopes.create, {
         ...ref(scope),
-        ...(kindDef.owner ? { owner: { subject: who.subject, role } } : {}),
+        ...(kindDef.owner ? { owner: first } : { member: first }),
         actor,
-        ...extra,
+        ...defined({ reason: opts.reason, metadata: opts.metadata }),
       });
-      if (!kindDef.owner) {
-        await ctx.runMutation(component.members.assign, {
-          ...ref(scope),
-          subject: who.subject,
-          role,
-          actor,
-          ...extra,
-        });
-      }
-      return null;
     },
 
     async assign(ctx: M, scope: ScopeRef, subject: string, role: string, opts) {
@@ -808,7 +805,23 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       invitationId: string,
       opts,
     ) {
-      const a = await acting(ctx, core, await whoOf(ctx), scope, "invite");
+      const who = await whoOf(ctx);
+      const a = await acting(ctx, core, who, scope, "invite");
+      const inv = await ctx.runQuery(component.invitations.get, {
+        invitationId,
+      });
+      if (!inv || inv.kind !== a.scope.kind || inv.scopeId !== a.scope.id) {
+        throw accessError("NOT_FOUND", "Invitation not found");
+      }
+      // The same bar as creating it: the role within the ceiling, and a grant
+      // invitation also needs the grants permission and its ceiling.
+      withinCeiling(a, inv.role);
+      if (inv.grantKind !== undefined) {
+        withinCeiling(
+          await acting(ctx, core, who, a.scope, "grants"),
+          inv.role,
+        );
+      }
       return await ctx.runMutation(component.invitations.revoke, {
         invitationId,
         scope: ref(a.scope),
