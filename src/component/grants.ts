@@ -1,0 +1,161 @@
+import { v } from "convex/values";
+import { accessError } from "../shared/errors.js";
+import { vActor, vGrantVisibility } from "../shared/validators.js";
+import type { Doc } from "./_generated/dataModel.js";
+import { internalMutation, mutation, query } from "./_generated/server.js";
+import { writeAudit } from "./lib/audit.js";
+import { closeGrant, openGrant } from "./lib/grants.js";
+import { requireScope } from "./lib/scope.js";
+
+const SESSION_KEY_CAP = 100;
+const LIST_LIMIT = 200;
+
+const vGrant = v.object({
+  grantId: v.id("grants"),
+  kind: v.string(),
+  scopeId: v.string(),
+  subject: v.string(),
+  role: v.string(),
+  grantKind: v.string(),
+  reason: v.string(),
+  visibility: vGrantVisibility,
+  openedBy: vActor,
+  openedAt: v.number(),
+  expiresAt: v.number(),
+  closedAt: v.optional(v.number()),
+  closedBy: v.optional(vActor),
+  closeReason: v.optional(
+    v.union(
+      v.literal("revoked"),
+      v.literal("expired"),
+      v.literal("scopeDeleted"),
+      v.literal("redacted"),
+    ),
+  ),
+  sessionKeys: v.array(v.string()),
+});
+
+const toGrant = (g: Doc<"grants">) => ({
+  grantId: g._id,
+  kind: g.kind,
+  scopeId: g.scopeId,
+  subject: g.subject,
+  role: g.role,
+  grantKind: g.grantKind,
+  reason: g.reason,
+  visibility: g.visibility,
+  openedBy: g.openedBy,
+  openedAt: g.openedAt,
+  expiresAt: g.expiresAt,
+  closedAt: g.closedAt,
+  closedBy: g.closedBy,
+  closeReason: g.closeReason,
+  sessionKeys: g.sessionKeys,
+});
+
+export const open = mutation({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    subject: v.string(),
+    role: v.string(),
+    grantKind: v.string(),
+    reason: v.string(),
+    visibility: vGrantVisibility,
+    expiresAt: v.number(),
+    actor: vActor,
+  },
+  returns: v.id("grants"),
+  handler: async (ctx, args) => await openGrant(ctx, args),
+});
+
+export const close = mutation({
+  args: {
+    grantId: v.id("grants"),
+    actor: vActor,
+    reason: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { grantId, actor, reason }) => {
+    const grant = await ctx.db.get(grantId);
+    if (!grant) throw accessError("NOT_FOUND", "Grant does not exist");
+    await closeGrant(ctx, grant, actor, "revoked", reason);
+    return null;
+  },
+});
+
+/** Scheduled at `expiresAt`; closes the grant if it is still open. */
+export const expire = internalMutation({
+  args: { grantId: v.id("grants") },
+  returns: v.null(),
+  handler: async (ctx, { grantId }) => {
+    const grant = await ctx.db.get(grantId);
+    if (!grant) return null;
+    await closeGrant(ctx, grant, { type: "system", name: "expiry" }, "expired");
+    return null;
+  },
+});
+
+/**
+ * Record that a session used this grant. Returns true only when this call
+ * recorded a new key; a closed grant records nothing and returns false.
+ */
+export const markSession = mutation({
+  args: { grantId: v.id("grants"), sessionKey: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { grantId, sessionKey }) => {
+    const grant = await ctx.db.get(grantId);
+    if (!grant) throw accessError("NOT_FOUND", "Grant does not exist");
+    if (grant.closedAt !== undefined) return false;
+    if (grant.sessionKeys.includes(sessionKey)) return false;
+    await ctx.db.patch(grantId, {
+      sessionKeys: [...grant.sessionKeys, sessionKey].slice(-SESSION_KEY_CAP),
+    });
+    await writeAudit(ctx, {
+      actor: { type: "system", name: "session" },
+      action: "grant.sessionOpened",
+      kind: grant.kind,
+      scopeId: grant.scopeId,
+      subject: grant.subject,
+      role: grant.role,
+      grantId,
+      metadata: { sessionKey },
+    });
+    return true;
+  },
+});
+
+export const get = query({
+  args: { grantId: v.id("grants") },
+  returns: v.union(v.null(), vGrant),
+  handler: async (ctx, { grantId }) => {
+    const grant = await ctx.db.get(grantId);
+    return grant ? toGrant(grant) : null;
+  },
+});
+
+export const list = query({
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    view: v.union(v.literal("owner"), v.literal("admin")),
+    includeClosed: v.boolean(),
+  },
+  returns: v.array(vGrant),
+  handler: async (ctx, { kind, scopeId, view, includeClosed }) => {
+    await requireScope(ctx, kind, scopeId);
+    const rows = await ctx.db
+      .query("grants")
+      .withIndex("by_scope", (q) => q.eq("kind", kind).eq("scopeId", scopeId))
+      .order("desc")
+      .take(LIST_LIMIT);
+    return rows
+      .filter((g) => includeClosed || g.closedAt === undefined)
+      .filter((g) => {
+        if (view === "admin") return true;
+        if (g.visibility === "hidden") return false;
+        return g.visibility === "visible" || g.closedAt !== undefined;
+      })
+      .map(toGrant);
+  },
+});

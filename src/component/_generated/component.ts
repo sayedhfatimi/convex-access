@@ -23,6 +23,142 @@ import type { FunctionReference } from "convex/server";
  */
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
+    grants: {
+      close: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          grantId: string;
+          reason?: string;
+        },
+        null,
+        Name
+      >;
+      get: FunctionReference<
+        "query",
+        "internal",
+        { grantId: string },
+        null | {
+          closeReason?: "revoked" | "expired" | "scopeDeleted" | "redacted";
+          closedAt?: number;
+          closedBy?:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          expiresAt: number;
+          grantId: string;
+          grantKind: string;
+          kind: string;
+          openedAt: number;
+          openedBy:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          reason: string;
+          role: string;
+          scopeId: string;
+          sessionKeys: Array<string>;
+          subject: string;
+          visibility: "visible" | "afterClose" | "hidden";
+        },
+        Name
+      >;
+      list: FunctionReference<
+        "query",
+        "internal",
+        {
+          includeClosed: boolean;
+          kind: string;
+          scopeId: string;
+          view: "owner" | "admin";
+        },
+        Array<{
+          closeReason?: "revoked" | "expired" | "scopeDeleted" | "redacted";
+          closedAt?: number;
+          closedBy?:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          expiresAt: number;
+          grantId: string;
+          grantKind: string;
+          kind: string;
+          openedAt: number;
+          openedBy:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          reason: string;
+          role: string;
+          scopeId: string;
+          sessionKeys: Array<string>;
+          subject: string;
+          visibility: "visible" | "afterClose" | "hidden";
+        }>,
+        Name
+      >;
+      markSession: FunctionReference<
+        "mutation",
+        "internal",
+        { grantId: string; sessionKey: string },
+        boolean,
+        Name
+      >;
+      open: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actor:
+            | { issuer: string; role?: string; subject: string; type: "user" }
+            | {
+                issuer: string;
+                platformRole: string;
+                subject: string;
+                type: "reach";
+              }
+            | { name: string; type: "system" };
+          expiresAt: number;
+          grantKind: string;
+          kind: string;
+          reason: string;
+          role: string;
+          scopeId: string;
+          subject: string;
+          visibility: "visible" | "afterClose" | "hidden";
+        },
+        string,
+        Name
+      >;
+    };
     lookup: {
       get: FunctionReference<
         "query",
