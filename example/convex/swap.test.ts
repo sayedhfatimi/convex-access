@@ -19,7 +19,8 @@ import schema from "./schema.js";
  * as `resolveSubject` maps each provider's subject to that id.
  */
 const CLERK = "https://clerk.example.com";
-const WORKOS = "https://api.workos.com";
+/** AuthKit's issuer form: `https://api.workos.com/user_management/<client id>`. */
+const WORKOS = "https://api.workos.com/user_management/client_01EXAMPLE";
 
 const policy = definePolicy({
   scopes: {

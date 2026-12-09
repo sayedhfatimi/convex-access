@@ -126,24 +126,137 @@ describe("documentation samples", () => {
     expect(total).toBe(CONDENSED_TOTAL);
   });
 
-  test("every public sample goes through access", () => {
-    // A public function in readmeExamples.ts (query, mutation, action,
-    // httpAction) must use the `access` client (directly, or through the
-    // `requireStaff` wrapper) in its body; one that does not is internal or
-    // not a sample. A crude scan, backed by review.
-    const offenders: string[] = [];
-    const code = readmeSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    const exports = code.split(/^export const /m).slice(1);
-    for (const chunk of exports) {
-      const name = chunk.slice(0, chunk.indexOf(" "));
-      const isPublic = /^\w+ = (query|mutation|action|httpAction)\(/.test(
-        chunk,
-      );
-      if (isPublic && !/\b(access|requireStaff)\b/.test(chunk)) {
-        offenders.push(name);
+  test("every public sample checks its caller and takes no caller identity from args", () => {
+    const { functions, noCheck, badArgs } = scanPublic(readmeSource);
+    expect(functions).toBeGreaterThanOrEqual(30);
+    expect(noCheck).toEqual([]);
+    expect(badArgs).toEqual([]);
+  });
+});
+
+/** Arg names that would identify the caller, their role or their tenant. */
+const SENSITIVE = ["subject", "userId", "tenant", "orgId", "role", "issuer"];
+
+/**
+ * Intended target args: whom a change is about, or the role it gives,
+ * never who the caller is. Each one is reviewed.
+ */
+const TARGET_ARGS = new Set([
+  "setMemberRole.subject",
+  "setMemberRole.role",
+  "removeMember.subject",
+  "inviteMember.role",
+  "openGrant.subject",
+]);
+
+/** How a public sample may authorise: the client, or the documented helpers over it. */
+const CHECKS =
+  /await\s+(access\s*\.|requireStaff\(|withAccessRules\(ctx,\s*access\b)/;
+
+/** The top-level keys of the `args: { ... }` object in a function's source. */
+function argNames(chunk: string): string[] {
+  const at = chunk.indexOf("args: {");
+  if (at === -1) return [];
+  const names: string[] = [];
+  let depth = 0;
+  let key = "";
+  for (let i = at + "args: ".length; i < chunk.length; i++) {
+    const c = chunk[i] as string;
+    if ("({[".includes(c)) depth++;
+    else if (")}]".includes(c)) {
+      depth--;
+      if (depth === 0) break;
+    } else if (depth === 1 && /[\w$]/.test(c)) key += c;
+    else if (depth === 1 && c === ":" && key !== "") {
+      names.push(key);
+      key = "";
+    } else if (depth === 1 && !/\s/.test(c)) key = "";
+  }
+  return names;
+}
+
+/**
+ * Every public function (`query`, `mutation`, `action`, `httpAction`) in a
+ * samples file must authorise in its handler (`CHECKS`), and its args must
+ * not carry the caller's identity. A tenant arg (`orgId`, `tenant`) is
+ * allowed only as the id of the scope the handler checks
+ * (`access.scope("<kind>", <arg>)`); any other sensitive arg must be in
+ * `TARGET_ARGS`.
+ */
+function scanPublic(source: string) {
+  const code = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+  const chunks = code.split(/^export const /m).slice(1);
+  const noCheck: string[] = [];
+  const badArgs: string[] = [];
+  let functions = 0;
+  for (const chunk of chunks) {
+    const name = chunk.slice(0, chunk.indexOf(" "));
+    if (!/^\w+ = (query|mutation|action|httpAction)\(/.test(chunk)) continue;
+    functions++;
+    const handlerAt = chunk.indexOf("handler:");
+    const body = handlerAt === -1 ? chunk : chunk.slice(handlerAt);
+    if (!CHECKS.test(body)) noCheck.push(name);
+    for (const arg of argNames(chunk)) {
+      if (!SENSITIVE.includes(arg) || TARGET_ARGS.has(`${name}.${arg}`)) {
+        continue;
       }
+      const isScopeId =
+        (arg === "orgId" || arg === "tenant") &&
+        new RegExp(`access\\.scope\\(\\s*"\\w+",\\s*${arg}\\s*\\)`).test(body);
+      if (!isScopeId) badArgs.push(`${name}.${arg}`);
     }
-    expect(exports.length).toBeGreaterThan(30);
-    expect(offenders).toEqual([]);
+  }
+  return { functions, noCheck, badArgs };
+}
+
+describe("the public-sample scan itself", () => {
+  test("it rejects a tenant arg written to a row instead of checked", () => {
+    const moveProject = `
+export const moveProject = mutation({
+  args: { projectId: v.id("projects"), orgId: v.string() },
+  handler: async (ctx, { projectId, orgId }) => {
+    const { db } = await withAccessRules(ctx, access, projectRules);
+    await db.patch(projectId, { orgId });
+    return null;
+  },
+});
+`;
+    expect(scanPublic(moveProject)).toEqual({
+      functions: 1,
+      noCheck: [],
+      badArgs: ["moveProject.orgId"],
+    });
+  });
+
+  test("it accepts a tenant arg that names the scope it checks", () => {
+    const list = `
+export const list = query({
+  args: { orgId: v.string() },
+  handler: async (ctx, { orgId }) => {
+    await access.require(ctx, access.scope("org", orgId), "projects.read");
+    return null;
+  },
+});
+`;
+    expect(scanPublic(list).badArgs).toEqual([]);
+  });
+
+  test("it rejects a function that only mentions access, and caller args", () => {
+    const sloppy = `
+export const whoami = query({
+  args: { userId: v.string(), role: v.string(), issuer: v.string() },
+  // uses access somewhere, honest
+  handler: async (ctx, { userId }) => ({ userId, access: true }),
+});
+export const helper = internalMutation({
+  args: { subject: v.string() },
+  handler: async () => null,
+});
+`;
+    expect(scanPublic(sloppy)).toEqual({
+      functions: 1,
+      noCheck: ["whoami"],
+      badArgs: ["whoami.userId", "whoami.role", "whoami.issuer"],
+    });
   });
 });

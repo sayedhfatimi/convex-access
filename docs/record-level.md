@@ -39,12 +39,15 @@ export const visibleProjects = query({
   },
 });
 
-/** Patch through the guarded `db`: the `modify` rule decides. */
-export const moveProject = mutation({
-  args: { projectId: v.id("projects"), orgId: v.string() },
-  handler: async (ctx, { projectId, orgId }) => {
+/**
+ * Rename through the guarded `db`: the `modify` rule decides, on the stored
+ * row. Only the name comes from args, never `orgId` or `ownerId`.
+ */
+export const renameWithRules = mutation({
+  args: { projectId: v.id("projects"), name: v.string() },
+  handler: async (ctx, { projectId, name }) => {
     const { db } = await withAccessRules(ctx, access, projectRules);
-    await db.patch(projectId, { orgId });
+    await db.patch(projectId, { name });
     return null;
   },
 });
@@ -69,6 +72,12 @@ Each table's rule has up to three parts:
 The default is deny, unlike convex-helpers (allow), and it applies to each part on its own. A table with no rule reads as empty and refuses every write. A table with a `read` rule but no `insert` rule refuses inserts. Pass `{ defaultPolicy: "allow" }` as the fourth argument to let tables without a rule through.
 
 Rules receive the unguarded `ctx`, so a rule's own reads are not filtered.
+
+Only an exact `"allow"` opts out. Any other value, missing or misspelt, is deny.
+
+## `modify` sees the stored row
+
+The `modify` rule sees the document as it is stored, not the patch. It can't tell what a `patch` or `replace` will write. So never let request arguments choose ownership or tenant fields (an author, an owner, an org id): take them from the caller, as `createProject` takes `ownerId` from `require`, and patch only fields the caller may set, as `renameWithRules` does.
 
 ## Next steps
 

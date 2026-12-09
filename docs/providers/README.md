@@ -12,6 +12,6 @@ This page compares what each adapter reads from the sign-in token.
 | Email invitations | need `email_verified` in the template           | need `email_verified` in the token         | no: use bearer or hook                    |
 | Needs `runQuery`  | no                                              | no                                         | yes (every Convex context has it)         |
 
-Every adapter returns `null` when nobody is signed in, including in an HTTP action without a token, and strips a trailing slash from the issuer.
+Every adapter returns `null` when nobody is signed in, including in an HTTP action without a token, and strips a trailing slash from the issuer. Each also takes an `issuers` option: with it, the adapter returns `null` for a token from any other issuer, so several can be combined with `combine`.
 
 The details are on each set-up page: [Clerk](../get-started/clerk.md), [WorkOS](../get-started/workos.md), [Convex Auth](../get-started/convex-auth.md). For any other provider, [write your own adapter](../get-started/write-your-own.md).

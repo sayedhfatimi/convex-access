@@ -532,7 +532,7 @@ describe("links into the API reference", () => {
         }
       }
     }
-    expect(checked).toBeGreaterThan(241);
+    expect(checked).toBeGreaterThan(244);
     expect(broken).toEqual([]);
   });
 });

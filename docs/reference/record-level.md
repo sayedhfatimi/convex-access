@@ -34,7 +34,7 @@ Return `ctx` with `db` replaced by a guarded writer (when `ctx.db` has `insert`,
 - `ctx` (a query or mutation `ctx`), required.
 - `access` ([`Access<Pol>`](access-client.md#access)), required. Your client.
 - `rules` (`(who: Who<Pol>) => Rules<...>`), required. Builds the rules from [`who`](#who), the caller resolved once for this call. Per table, `read`, `insert` and `modify` take `(ctx, doc)` and return a boolean or a promise of one.
-- `config` ([`RLSConfig`](#rlsconfig)), optional. `defaultPolicy` defaults to `"deny"`.
+- `config` ([`RLSConfig`](#rlsconfig)), optional. Only `defaultPolicy: "allow"` opts out of deny; a missing or any other value is deny.
 
 **Returns:** a promise of `ctx` with the guarded `db` ([`WithRules`](#withrules)).
 
@@ -43,6 +43,7 @@ Return `ctx` with `db` replaced by a guarded writer (when `ctx.db` has `insert`,
 - **Deny by default, per operation.** A table with no rule reads as empty and refuses every write. A table with a `read` rule but no `insert` rule refuses inserts. Pass `{ defaultPolicy: "allow" }` to let tables without a rule through.
 - `read` decides what `get` and `query` return; a hidden row looks missing. `modify` decides `patch`, `replace` and `delete`, which also need `read`. `insert` decides inserts.
 - Rules get the unguarded `ctx`, so their own reads are not filtered.
+- `modify` sees the stored document, not the patch. Never let request arguments choose ownership or tenant fields.
 - A refused write throws convex-helpers' error (for a row the caller can't read, `no read access or doc does not exist`).
 - It takes no subject: the caller comes from `ctx` through `access`.
 
@@ -89,4 +90,4 @@ Re-exported from `convex-helpers/server/rowLevelSecurity`: per table, optional `
 
 ## `RLSConfig`
 
-Re-exported from `convex-helpers/server/rowLevelSecurity`: `{ defaultPolicy?: "allow" | "deny" }`. `withAccessRules` defaults `defaultPolicy` to `"deny"`.
+Re-exported from `convex-helpers/server/rowLevelSecurity`: `{ defaultPolicy?: "allow" | "deny" }`. In `withAccessRules`, only an exact `"allow"` opts out; anything else is deny.
