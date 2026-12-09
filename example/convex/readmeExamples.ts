@@ -177,13 +177,20 @@ export const tickets = query({
 // ---------------------------------------------------------------------------
 // Scopes and ownership
 
-/** Create an org; the caller becomes its owner, with the admin role. */
+/**
+ * Create an org; the caller becomes its owner, with the admin role. The
+ * scope id is the new row's id, minted here: never let a client choose the
+ * id of a scope it will own.
+ */
 export const createOrg = mutation({
-  args: { orgId: v.string() },
-  handler: async (ctx, { orgId }) =>
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const orgId = await ctx.db.insert("orgs", { name });
     await access.createScope(ctx, access.scope("org", orgId), {
       ownerRole: "admin",
-    }),
+    });
+    return orgId;
+  },
 });
 
 /** Change a member's role; `role` is the new role, not the caller's. */
@@ -479,15 +486,20 @@ export const signupWebhook = httpAction(async (ctx, request) => {
  * system path inside the signed-in call, opted in with `allowSignedIn`.
  */
 export const deleteOrg = mutation({
-  args: { orgId: v.string() },
+  args: { orgId: v.id("orgs") },
   handler: async (ctx, { orgId }) => {
     const org = access.scope("org", orgId);
     await access.require(ctx, org, "org.delete", { freshWithin: 10 * 60_000 });
-    const { more } = await access
-      .asSystem("org-delete", "the owner deleted the org", {
+    // The org row goes first. Its id is never reused, so no new org can
+    // take over what is left while the deletion runs.
+    await ctx.db.delete(orgId);
+    const more = await deleteOrgBatch(
+      ctx,
+      orgId,
+      access.asSystem("org-delete", "the owner deleted the org", {
         allowSignedIn: true,
-      })
-      .deleteScope(ctx, org);
+      }),
+    );
     if (more) {
       await ctx.scheduler.runAfter(0, internal.readmeExamples.finishDelete, {
         orgId,
@@ -499,11 +511,13 @@ export const deleteOrg = mutation({
 
 /** Deletes the rest of an org, one batch per run. */
 export const finishDelete = internalMutation({
-  args: { orgId: v.string() },
+  args: { orgId: v.id("orgs") },
   handler: async (ctx, { orgId }): Promise<null> => {
-    const { more } = await access
-      .asSystem("org-delete", "the owner deleted the org")
-      .deleteScope(ctx, access.scope("org", orgId));
+    const more = await deleteOrgBatch(
+      ctx,
+      orgId,
+      access.asSystem("org-delete", "the owner deleted the org"),
+    );
     if (more) {
       await ctx.scheduler.runAfter(0, internal.readmeExamples.finishDelete, {
         orgId,
@@ -512,6 +526,28 @@ export const finishDelete = internalMutation({
     return null;
   },
 });
+
+/** One batch: your own rows for the org first, then the scope's. */
+async function deleteOrgBatch(
+  ctx: MutationCtx,
+  orgId: string,
+  system: ReturnType<typeof access.asSystem>,
+): Promise<boolean> {
+  const rows = [
+    ...(await ctx.db
+      .query("projects")
+      .withIndex("by_org", (q) => q.eq("orgId", orgId))
+      .take(100)),
+    ...(await ctx.db
+      .query("activity")
+      .withIndex("by_org", (q) => q.eq("orgId", orgId))
+      .take(100)),
+  ];
+  for (const row of rows) await ctx.db.delete(row._id);
+  if (rows.length > 0) return true;
+  const { more } = await system.deleteScope(ctx, access.scope("org", orgId));
+  return more;
+}
 
 // ---------------------------------------------------------------------------
 // Machine callers

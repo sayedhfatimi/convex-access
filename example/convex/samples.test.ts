@@ -95,7 +95,7 @@ describe("documentation samples", () => {
         }
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(159);
+    expect(checked).toBeGreaterThanOrEqual(164);
     expect(mismatched).toEqual([]);
   });
 
@@ -181,7 +181,8 @@ function argNames(chunk: string): string[] {
  * not carry the caller's identity. A tenant arg (`orgId`, `tenant`) is
  * allowed only as the id of the scope the handler checks
  * (`access.scope("<kind>", <arg>)`); any other sensitive arg must be in
- * `TARGET_ARGS`.
+ * `TARGET_ARGS`. A handler that calls `createScope` may not name a scope by
+ * any arg: the server mints the id of a scope the caller will own.
  */
 function scanPublic(source: string) {
   const code = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
@@ -196,13 +197,20 @@ function scanPublic(source: string) {
     const handlerAt = chunk.indexOf("handler:");
     const body = handlerAt === -1 ? chunk : chunk.slice(handlerAt);
     if (!CHECKS.test(body)) noCheck.push(name);
+    const createsScope = /\.createScope\(/.test(body);
     for (const arg of argNames(chunk)) {
+      const namesScope = new RegExp(
+        `access\\.scope\\(\\s*"\\w+",\\s*${arg}\\s*\\)`,
+      ).test(body);
+      // A scope the caller creates gets a server-minted id, never one from args.
+      if (createsScope && namesScope) {
+        badArgs.push(`${name}.${arg}`);
+        continue;
+      }
       if (!SENSITIVE.includes(arg) || TARGET_ARGS.has(`${name}.${arg}`)) {
         continue;
       }
-      const isScopeId =
-        (arg === "orgId" || arg === "tenant") &&
-        new RegExp(`access\\.scope\\(\\s*"\\w+",\\s*${arg}\\s*\\)`).test(body);
+      const isScopeId = (arg === "orgId" || arg === "tenant") && namesScope;
       if (!isScopeId) badArgs.push(`${name}.${arg}`);
     }
   }
@@ -210,6 +218,50 @@ function scanPublic(source: string) {
 }
 
 describe("the public-sample scan itself", () => {
+  test("it rejects a scope id from args for a scope the caller creates", () => {
+    const createOrg = `
+export const createOrg = mutation({
+  args: { orgId: v.string() },
+  handler: async (ctx, { orgId }) =>
+    await access.createScope(ctx, access.scope("org", orgId), {
+      ownerRole: "admin",
+    }),
+});
+export const createTeam = mutation({
+  args: { teamId: v.string() },
+  handler: async (ctx, { teamId }) => {
+    const team = access.scope("team", teamId);
+    await access.createScope(ctx, team, { ownerRole: "lead" });
+    return null;
+  },
+});
+`;
+    expect(scanPublic(createOrg).badArgs).toEqual([
+      "createOrg.orgId",
+      "createTeam.teamId",
+    ]);
+  });
+
+  test("it accepts a scope id the server minted", () => {
+    const createOrg = `
+export const createOrg = mutation({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const orgId = await ctx.db.insert("orgs", { name });
+    await access.createScope(ctx, access.scope("org", orgId), {
+      ownerRole: "admin",
+    });
+    return orgId;
+  },
+});
+`;
+    expect(scanPublic(createOrg)).toEqual({
+      functions: 1,
+      noCheck: [],
+      badArgs: [],
+    });
+  });
+
   test("it rejects a tenant arg written to a row instead of checked", () => {
     const moveProject = `
 export const moveProject = mutation({
