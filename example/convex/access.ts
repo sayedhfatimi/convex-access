@@ -45,6 +45,10 @@ export const policy = definePolicy({
           rank: 4,
           can: ["members.*", "grants.open", "bots.*", "risk.read"],
         },
+        manager: {
+          rank: 3,
+          can: ["members.*", "bots.read"],
+        },
         quant: { rank: 2, can: ["bots.*"] },
         risk_manager: { rank: 2, can: ["risk.read", "bots.read"] },
         viewer: { rank: 1, can: ["bots.read"] },
@@ -61,10 +65,22 @@ export const policy = definePolicy({
         guest: { rank: 1, can: ["app.browse"] },
       },
     },
+    /** Teams: no owner, and a strict ceiling (assign only below your rank). */
+    team: {
+      issuers: ["https://customer"],
+      ceiling: "strict",
+      permissions: ["members.manage", "members.read", "docs.read"],
+      roles: {
+        lead: { rank: 3, can: ["members.*", "docs.read"] },
+        editor: { rank: 2, can: ["docs.read"] },
+        member: { rank: 1, can: ["docs.read"] },
+      },
+    },
     /** Machine callers: API keys the app verifies itself (`verifiedCaller`). */
     feed: {
       issuers: ["app:apikey"],
       permissions: ["feed.read", "feed.write"],
+      adminPermissions: { manage: "feed.write", read: "feed.read" },
       roles: {
         writer: { rank: 2, can: ["feed.*"] },
         reader: { rank: 1, can: ["feed.read"] },

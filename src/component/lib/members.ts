@@ -1,7 +1,7 @@
 import type { Actor } from "../../shared/types.js";
 import type { Doc } from "../_generated/dataModel.js";
 import type { MutationCtx, QueryCtx } from "../_generated/server.js";
-import { actorSubjectOf, writeAudit } from "./audit.js";
+import { actorSubjectOf, withAppMetadata, writeAudit } from "./audit.js";
 
 export async function findMember(
   ctx: QueryCtx,
@@ -25,6 +25,8 @@ type Target = {
   actor: Actor;
   reason?: string;
   invitationId?: Doc<"audit">["invitationId"];
+  /** App-supplied metadata for the audit entry. */
+  metadata?: unknown;
 };
 
 /** Insert a non-owner membership and audit `member.assigned`. */
@@ -50,6 +52,7 @@ export async function insertMember(ctx: MutationCtx, a: Target) {
     role: a.role,
     invitationId: a.invitationId,
     reason: a.reason,
+    metadata: withAppMetadata(undefined, a.metadata),
   });
 }
 
@@ -77,6 +80,6 @@ export async function changeMemberRole(
     role: a.role,
     invitationId: a.invitationId,
     reason: a.reason,
-    metadata: { from: existing.role },
+    metadata: withAppMetadata({ from: existing.role }, a.metadata),
   });
 }

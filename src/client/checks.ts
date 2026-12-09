@@ -132,7 +132,7 @@ function declaredGrants(c: Compiled, lookup: Lookup): Lookup {
  * Everything `evaluate` needs: the caller's lookup in the scope, and their
  * membership in the `reachFrom` scope when some role reaches into this kind.
  */
-async function gather(
+export async function gather(
   ctx: RunQueryCtx,
   component: ComponentApi,
   c: Compiled,

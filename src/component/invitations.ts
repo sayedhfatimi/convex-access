@@ -4,7 +4,7 @@ import { accessError } from "../shared/errors.js";
 import { vActor, vGrantVisibility } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import { mutation, query } from "./_generated/server.js";
-import { actorSubjectOf, writeAudit } from "./lib/audit.js";
+import { actorSubjectOf, withAppMetadata, writeAudit } from "./lib/audit.js";
 import { openGrant } from "./lib/grants.js";
 import { changeMemberRole, findMember, insertMember } from "./lib/members.js";
 import { requireScope } from "./lib/scope.js";
@@ -73,6 +73,8 @@ export const create = mutation({
     tokenHash: v.string(),
     expiresAt: v.number(),
     actor: vActor,
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.id("invitations"),
   handler: async (ctx, args) => {
@@ -123,12 +125,16 @@ export const create = mutation({
       role: args.role,
       invitationId: id,
       grantVisibility: args.grant?.visibility,
-      metadata: {
-        target,
-        bind: args.bind,
-        expiresAt: args.expiresAt,
-        grantKind: args.grant?.grantKind,
-      },
+      reason: args.reason,
+      metadata: withAppMetadata(
+        {
+          target,
+          bind: args.bind,
+          expiresAt: args.expiresAt,
+          grantKind: args.grant?.grantKind,
+        },
+        args.metadata,
+      ),
     });
     return id;
   },
@@ -154,6 +160,8 @@ export const accept = mutation({
     emailVerified: v.optional(v.boolean()),
     replaceIfBelow: v.array(v.string()),
     actor: vActor,
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.union(
     v.object({
@@ -203,6 +211,8 @@ export const accept = mutation({
       role: inv.role,
       actor: args.actor,
       invitationId: inv._id,
+      reason: args.reason,
+      metadata: args.metadata,
     };
     // Resolve the outcome first so a refusal leaves nothing behind (the
     // mutation rolls back anyway, but this keeps the order of checks clear).
@@ -226,6 +236,8 @@ export const accept = mutation({
       role: inv.role,
       invitationId: inv._id,
       grantVisibility: inv.grant?.visibility,
+      reason: args.reason,
+      metadata: withAppMetadata(undefined, args.metadata),
     });
     if (inv.grant) {
       const grantId = await openGrant(ctx, {
@@ -239,6 +251,7 @@ export const accept = mutation({
         expiresAt: now + inv.grant.durationMs,
         actor: args.actor,
         invitationId: inv._id,
+        metadata: args.metadata,
       });
       return { kind, scopeId, outcome: "grant" as const, grantId };
     }
@@ -260,12 +273,27 @@ export const accept = mutation({
   },
 });
 
+/**
+ * Revoke an open invitation. With `scope`, an invitation of another scope is
+ * `NOT_FOUND`, as if it didn't exist.
+ */
 export const revoke = mutation({
-  args: { invitationId: v.id("invitations"), actor: vActor },
+  args: {
+    invitationId: v.id("invitations"),
+    actor: vActor,
+    scope: v.optional(v.object({ kind: v.string(), scopeId: v.string() })),
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
+  },
   returns: v.null(),
-  handler: async (ctx, { invitationId, actor }) => {
+  handler: async (ctx, { invitationId, actor, scope, reason, metadata }) => {
     const inv = await ctx.db.get(invitationId);
-    if (!inv) throw accessError("NOT_FOUND", "Invitation not found");
+    if (
+      !inv ||
+      (scope && (inv.kind !== scope.kind || inv.scopeId !== scope.scopeId))
+    ) {
+      throw accessError("NOT_FOUND", "Invitation not found");
+    }
     if (inv.revokedAt !== undefined || inv.acceptedAt !== undefined) {
       throw accessError("CONFLICT", "Invitation is no longer open");
     }
@@ -278,6 +306,8 @@ export const revoke = mutation({
       role: inv.role,
       invitationId,
       grantVisibility: inv.grant?.visibility,
+      reason,
+      metadata: withAppMetadata(undefined, metadata),
     });
     return null;
   },

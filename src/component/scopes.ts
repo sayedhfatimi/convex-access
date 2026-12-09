@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { accessError } from "../shared/errors.js";
 import { vActor } from "../shared/validators.js";
 import { mutation } from "./_generated/server.js";
-import { actorSubjectOf, writeAudit } from "./lib/audit.js";
+import { actorSubjectOf, withAppMetadata, writeAudit } from "./lib/audit.js";
 import { phase, runPhases } from "./lib/batch.js";
 import { closeGrant } from "./lib/grants.js";
 import { requireScope } from "./lib/scope.js";
@@ -14,9 +14,11 @@ export const create = mutation({
     scopeId: v.string(),
     owner: v.optional(v.object({ subject: v.string(), role: v.string() })),
     actor: vActor,
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, owner, actor }) => {
+  handler: async (ctx, { kind, scopeId, owner, actor, reason, metadata }) => {
     const existing = await ctx.db
       .query("scopes")
       .withIndex("by_kind_scope", (q) =>
@@ -48,6 +50,8 @@ export const create = mutation({
       scopeId,
       subject: owner?.subject,
       role: owner?.role,
+      reason,
+      metadata: withAppMetadata(undefined, metadata),
     });
     return null;
   },
@@ -66,9 +70,10 @@ export const remove = mutation({
     scopeId: v.string(),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.object({ more: v.boolean() }),
-  handler: async (ctx, { kind, scopeId, actor, reason }) => {
+  handler: async (ctx, { kind, scopeId, actor, reason, metadata }) => {
     const scope = await requireScope(ctx, kind, scopeId);
     const { changed: done, more } = await runPhases([
       phase(
@@ -117,7 +122,7 @@ export const remove = mutation({
         kind,
         scopeId,
         reason,
-        metadata: { more },
+        metadata: withAppMetadata({ more }, metadata),
       });
     }
     return { more };

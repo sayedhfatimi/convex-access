@@ -3,7 +3,7 @@ import type { Actor } from "../../shared/types.js";
 import { internal } from "../_generated/api.js";
 import type { Doc, Id } from "../_generated/dataModel.js";
 import type { MutationCtx } from "../_generated/server.js";
-import { actorSubjectOf, writeAudit } from "./audit.js";
+import { actorSubjectOf, withAppMetadata, writeAudit } from "./audit.js";
 import { requireScope } from "./scope.js";
 
 export type GrantVisibility = Doc<"grants">["visibility"];
@@ -20,6 +20,8 @@ export type OpenGrantArgs = {
   actor: Actor;
   /** Audit `invitationId` when the grant comes from an accepted invitation. */
   invitationId?: Id<"invitations">;
+  /** App-supplied metadata for the audit entry. */
+  metadata?: unknown;
 };
 
 /**
@@ -69,11 +71,14 @@ export async function openGrant(
     grantVisibility: args.visibility,
     invitationId: args.invitationId,
     reason: args.reason,
-    metadata: {
-      grantKind: args.grantKind,
-      visibility: args.visibility,
-      expiresAt: args.expiresAt,
-    },
+    metadata: withAppMetadata(
+      {
+        grantKind: args.grantKind,
+        visibility: args.visibility,
+        expiresAt: args.expiresAt,
+      },
+      args.metadata,
+    ),
   });
   return grantId;
 }
@@ -89,6 +94,7 @@ export async function closeGrant(
   closedBy: Actor,
   closeReason: NonNullable<Doc<"grants">["closeReason"]>,
   reason?: string,
+  metadata?: unknown,
 ): Promise<boolean> {
   if (grant.closedAt !== undefined) return false;
   if (grant.expiryJob !== undefined && closeReason !== "expired") {
@@ -114,7 +120,7 @@ export async function closeGrant(
     grantId: grant._id,
     grantVisibility: grant.visibility,
     reason,
-    metadata: { closeReason },
+    metadata: withAppMetadata({ closeReason }, metadata),
   });
   return true;
 }

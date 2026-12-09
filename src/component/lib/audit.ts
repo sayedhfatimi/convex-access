@@ -10,6 +10,19 @@ export function actorSubjectOf(actor: Actor): string | undefined {
 }
 
 /**
+ * The entry's `metadata`: the component's own fields, plus the app's metadata
+ * under `app` when the caller passed some (so app keys never collide with
+ * the component's).
+ */
+export function withAppMetadata(
+  own: Record<string, unknown> | undefined,
+  app: unknown,
+): Record<string, unknown> | undefined {
+  if (app === undefined) return own;
+  return { ...own, app };
+}
+
+/**
  * Append one audit entry. Sets `at` to now and copies `actor.subject` into
  * `actorSubject` for user and reach actors (system actors have none).
  */
