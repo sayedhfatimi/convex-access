@@ -30,10 +30,13 @@ type Who = RulesWho<typeof access.policy>;
 const blogRules = (who: Who): Rules<unknown, DataModel> => ({
   posts: {
     // Published posts are public; a draft is visible to its author and to
-    // editors of the blog.
+    // editors of the blog. The author branch also needs `posts.write`, which
+    // enforces the blog kind's issuers: a subject alone is not an author.
     read: async (_ctx, post) =>
       post.status === "published" ||
-      (who.subject !== null && post.authorId === who.subject) ||
+      (who.subject !== null &&
+        post.authorId === who.subject &&
+        (await who.can(blog(post.blogId), "posts.write"))) ||
       (await who.can(blog(post.blogId), { atLeast: "editor" })),
     insert: async (_ctx, post) =>
       who.subject !== null &&

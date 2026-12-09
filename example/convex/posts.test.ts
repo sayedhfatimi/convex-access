@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { withAccessRules } from "../../src/rls/index.js";
+import { type RLSConfig, withAccessRules } from "../../src/rls/index.js";
 import { register } from "../../src/test.js";
 import { api } from "./_generated/api.js";
 import { access } from "./access.js";
@@ -173,4 +173,52 @@ describe("record-level rules", () => {
     // Two distinct keys, however many rows and calls.
     expect(calls).toBe(2);
   });
+
+  test("a caller from another issuer with the author's subject does not see the draft", async () => {
+    const { t, post } = await seeded();
+    await post("alice", "draft");
+    const staffAlice = t.withIdentity({
+      issuer: "https://staff",
+      subject: "alice",
+    });
+    expect(await staffAlice.query(api.posts.list, { blogId: "b1" })).toEqual(
+      [],
+    );
+  });
+
+  test("an author who left the blog no longer sees their draft", async () => {
+    const { as, component, post, t } = await seeded();
+    await post("alice", "draft");
+    await t.mutation(component.members.revoke, {
+      kind: "blog",
+      scopeId: "b1",
+      subject: "alice",
+      actor: SYSTEM,
+    });
+    expect(await as("alice").query(api.posts.list, { blogId: "b1" })).toEqual(
+      [],
+    );
+  });
+
+  const notAllow: [string, RLSConfig | undefined][] = [
+    ["no config", undefined],
+    ["{}", {}],
+    ["{ defaultPolicy: undefined }", { defaultPolicy: undefined }],
+    ['"ALLOW"', { defaultPolicy: "ALLOW" } as unknown as RLSConfig],
+  ];
+  for (const [name, config] of notAllow) {
+    test(`${name} denies an unruled insert and an unruled get`, async () => {
+      const { as, t } = await seeded();
+      const user = { issuer: CUSTOMER, providerSubject: "x", name: "X" };
+      const id = await t.run(async (ctx) => await ctx.db.insert("users", user));
+      await as("alice").run(async (ctx) => {
+        const { db } = await withAccessRules(ctx, access, () => ({}), config);
+        expect(await db.get(id)).toBeNull();
+        expect(await db.query("users").collect()).toEqual([]);
+        await expect(db.insert("users", user)).rejects.toThrow(
+          "insert access not allowed",
+        );
+      });
+    });
+  }
 });

@@ -1,6 +1,12 @@
 import { normalizeIssuer } from "../shared/issuer";
 import type { Caller } from "../shared/types";
-import { claim, isNumber, readEmailVerified, readIdentity } from "./identity";
+import {
+  claim,
+  isNumber,
+  issuerFilter,
+  readEmailVerified,
+  readIdentity,
+} from "./identity";
 import type { Adapter } from "./types";
 
 export type { Adapter } from "./types";
@@ -18,12 +24,18 @@ const MINUTE_MS = 60_000;
  * lifetime or longer: a longer assumed lifetime makes verification look
  * older and fails closed, a shorter one fails open. Defaults to 60 seconds,
  * Clerk's default token lifetime.
+ *
+ * With `issuers`, the adapter answers only for tokens from those issuers and
+ * returns `null` for any other, so `combine` can pick an adapter by issuer.
  */
-export function clerk(opts: { tokenLifetimeMs?: number } = {}): Adapter {
+export function clerk(
+  opts: { tokenLifetimeMs?: number; issuers?: readonly string[] } = {},
+): Adapter {
   const tokenLifetimeMs = opts.tokenLifetimeMs ?? 60_000;
+  const accepts = issuerFilter(opts.issuers);
   return async ({ auth }) => {
     const identity = await readIdentity(auth);
-    if (!identity) return null;
+    if (!identity || !accepts(identity.issuer)) return null;
     const caller: Caller = {
       subject: identity.subject,
       issuer: normalizeIssuer(identity.issuer),
