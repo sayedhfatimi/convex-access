@@ -511,3 +511,106 @@ describe("review fixes", () => {
     expect(all.page.length).toBeGreaterThan(3);
   });
 });
+
+describe("owner view of invitation entries", () => {
+  const invite = (
+    t: ReturnType<typeof make>,
+    visibility: "hidden" | "afterClose" | "visible",
+    hash: string,
+  ) =>
+    t.mutation(api.invitations.create, {
+      ...org,
+      role: "support",
+      grant: {
+        grantKind: "support",
+        reason: "r",
+        durationMs: 60_000,
+        visibility,
+      },
+      target: "x@example.com",
+      bind: "bearer",
+      tokenHash: hash,
+      expiresAt: Date.now() + 60_000,
+      actor: user("alice"),
+    });
+  const ownerEntries = async (t: ReturnType<typeof make>) =>
+    (
+      await t.query(api.audit.list, {
+        ...org,
+        view: "owner",
+        paginationOpts: { numItems: 100, cursor: null },
+      })
+    ).page.map((e) => e.action);
+  const accept = (t: ReturnType<typeof make>, hash: string) =>
+    t.mutation(api.invitations.accept, {
+      tokenHash: hash,
+      subject: "staff",
+      replaceIfBelow: [],
+      actor: user("staff"),
+    });
+
+  test("hidden-grant invitation: owner sees none of its entries", async () => {
+    const t = await setup();
+    const id = await invite(t, "hidden", "h1");
+    await t.mutation(api.invitations.revoke, { invitationId: id, actor: sys });
+    await invite(t, "hidden", "h2");
+    await accept(t, "h2");
+    const actions = await ownerEntries(t);
+    expect(actions.some((a) => a.startsWith("invitation."))).toBe(false);
+    expect(actions.some((a) => a.startsWith("grant."))).toBe(false);
+  });
+
+  test("afterClose invitation: entries appear only after its grant closes", async () => {
+    const t = await setup();
+    await invite(t, "afterClose", "a1");
+    expect(
+      (await ownerEntries(t)).some((a) => a.startsWith("invitation.")),
+    ).toBe(false); // never accepted
+    await accept(t, "a1");
+    expect(
+      (await ownerEntries(t)).some((a) => a.startsWith("invitation.")),
+    ).toBe(false);
+    const g = (await t.run((ctx) => ctx.db.query("grants").collect()))[0];
+    await t.mutation(api.grants.close, {
+      grantId: g?._id as never,
+      actor: sys,
+    });
+    const after = await ownerEntries(t);
+    expect(after).toContain("invitation.created");
+    expect(after).toContain("invitation.accepted");
+  });
+
+  test("visible-grant and plain invitations stay visible", async () => {
+    const t = await setup();
+    await invite(t, "visible", "v1");
+    expect(await ownerEntries(t)).toContain("invitation.created");
+  });
+
+  test("an unstamped legacy entry is decided by lookup", async () => {
+    const t = await setup();
+    const hiddenInv = await invite(t, "hidden", "l1");
+    const visibleInv = await invite(t, "visible", "l2");
+    await t.run(async (ctx) => {
+      for (const id of [hiddenInv, visibleInv]) {
+        await ctx.db.insert("audit", {
+          at: Date.now() + 1,
+          actor: sys,
+          action: "invitation.revoked",
+          kind: "org",
+          scopeId: "acme",
+          invitationId: id,
+          reason: id === hiddenInv ? "legacy-hidden" : "legacy-visible",
+        });
+      }
+    });
+    const reasons = (
+      await t.query(api.audit.list, {
+        ...org,
+        view: "owner",
+        paginationOpts: { numItems: 100, cursor: null },
+      })
+    ).page.map((e) => e.reason);
+    expect(reasons).toContain("legacy-visible");
+    expect(reasons).not.toContain("legacy-hidden");
+  });
+});
