@@ -122,6 +122,7 @@ export const create = mutation({
       scopeId: args.scopeId,
       role: args.role,
       invitationId: id,
+      grantVisibility: args.grant?.visibility,
       metadata: {
         target,
         bind: args.bind,
@@ -224,6 +225,7 @@ export const accept = mutation({
       subject: args.subject,
       role: inv.role,
       invitationId: inv._id,
+      grantVisibility: inv.grant?.visibility,
     });
     if (inv.grant) {
       const grantId = await openGrant(ctx, {
@@ -275,6 +277,7 @@ export const revoke = mutation({
       scopeId: inv.scopeId,
       role: inv.role,
       invitationId,
+      grantVisibility: inv.grant?.visibility,
     });
     return null;
   },
