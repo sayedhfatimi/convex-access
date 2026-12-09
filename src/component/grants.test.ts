@@ -85,25 +85,18 @@ describe("grants", () => {
     const t = await setup();
     const expiresAt = Date.now() + 60_000;
     const id = await t.mutation(api.grants.open, grantArgs({ expiresAt }));
-    vi.advanceTimersByTime(59_000);
+    vi.advanceTimersByTime(59_999);
     await t.finishInProgressScheduledFunctions();
+    expect(Date.now()).toBe(expiresAt - 1);
     expect((await t.query(api.grants.get, { grantId: id }))?.closedAt).toBe(
       undefined,
     );
     expect(
       (await t.query(api.lookup.get, { ...org, subject: "bob" })).grants,
     ).toHaveLength(1);
-    vi.setSystemTime(expiresAt - 1);
+    vi.advanceTimersByTime(1);
     await t.finishInProgressScheduledFunctions();
-    expect((await t.query(api.grants.get, { grantId: id }))?.closedAt).toBe(
-      undefined,
-    );
-    expect(
-      (await t.query(api.lookup.get, { ...org, subject: "bob" })).grants,
-    ).toHaveLength(1);
-    vi.setSystemTime(expiresAt);
-    await t.finishInProgressScheduledFunctions();
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(Date.now()).toBe(expiresAt);
     const g = await t.query(api.grants.get, { grantId: id });
     expect(g).toMatchObject({
       closeReason: "expired",
