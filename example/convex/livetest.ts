@@ -32,8 +32,9 @@ import {
 
 /**
  * An issuer that matches no token, used when an env var is missing, so a
- * misconfigured deployment denies with a readable issuer instead of
- * `undefined/...` (the bug `unsetIssuerRepro` reproduces).
+ * deployment missing one provider's env var still loads, and denies that
+ * provider's callers with a readable issuer. (`defineAccess` rejects an
+ * `undefined/...` issuer outright; see `unsetIssuerRepro`.)
  */
 const unset = (name: string) =>
   `https://${name.toLowerCase()}-is-unset.invalid`;
@@ -426,15 +427,15 @@ export const redact = internalMutation({
 });
 
 /**
- * Known bug, reproduced: an issuer built from an unset env var
- * (`${undefined}/...`) passes policy validation, and the kind then denies
- * everyone. Builds one policy with that issuer and a control with the
+ * The unset-issuer check: an issuer built from an unset env var
+ * (`${undefined}/...`) once passed policy validation, and the kind then
+ * denied everyone. Builds one policy with that issuer and a control with the
  * caller's own issuer, both giving any signed-in caller `viewer`
  * (`signedIn`), and reports whether each validated and lets the caller read.
  *
- * Expected today: `bogus.validated` true, `bogus.allowed` false,
- * `control.allowed` true. After a fix, `bogus.validated` is false with the
- * validation error.
+ * Expected: `bogus.validated` false, with an error saying the environment
+ * variable is probably unset; `control.allowed` true. Before the fix,
+ * `bogus.validated` was true and `bogus.allowed` false.
  */
 export const unsetIssuerRepro = query({
   args: {},
