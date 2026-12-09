@@ -35,7 +35,9 @@
   "files": [
     "dist",
     "src",
+    "CHANGELOG.md",
     "!dist/**/*.test.*",
+    "!dist/**/*.test-d.*",
     "!src/**/*.test.ts",
     "!src/**/*.test-d.ts"
   ],
