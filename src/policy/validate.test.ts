@@ -93,6 +93,13 @@ describe("validatePolicy", () => {
       "https://undefined.clerk.accounts.dev",
       "https://api.workos.com/user_management/undefined",
       "https://api.workos.com/user_management/null/",
+      "https://auth.undefined.example.com",
+      "https://auth.example.com:undefined",
+      // A blank variable inside the issuer.
+      "/oauth",
+      "https://",
+      "https://.example.com",
+      "https://auth..example.com/oauth",
       "",
       "   ",
     ];
@@ -132,8 +139,19 @@ describe("validatePolicy", () => {
         "https://undefined-labs.example.com",
         "https://auth.example.com/nullable",
         "app:apikey",
+        "nullsoft:apikey",
+        "https://auth.example.com:8443/undefinedness",
       ];
       expect(() => validatePolicy(p)).not.toThrow();
+    });
+
+    it("names the kind when the entry itself is undefined", () => {
+      // `issuers: [process.env.X!]` with X unset.
+      const p = base();
+      kind(p, "org").issuers = [undefined as unknown as string];
+      expect(() => validatePolicy(p)).toThrow(
+        /scope kind "org".*environment variable.*unset/,
+      );
     });
   });
 

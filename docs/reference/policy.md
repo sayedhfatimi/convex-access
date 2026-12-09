@@ -72,7 +72,7 @@ One scope kind.
 
 **Parameters:**
 
-- `issuers` (`readonly string[]`), required. Token issuers the kind accepts, for memberships, ownership and baseline roles. At least one; a trailing slash is ignored. An issuer that is empty, starts with `undefined` or `null`, or has an `undefined` or `null` segment is rejected: it is what an unset environment variable leaves behind, such as `${process.env.CLERK_JWT_ISSUER_DOMAIN}` with the variable unset.
+- `issuers` (`readonly string[]`), required. Token issuers the kind accepts, for memberships, ownership and baseline roles. At least one; a trailing slash is ignored. An issuer that is empty, has an `undefined` or `null` segment (such as `undefined/oauth`), or has a blank part (a leading `/`, an empty host or host label) is rejected: it is what an unset or blank environment variable leaves behind, such as `${process.env.CLERK_JWT_ISSUER_DOMAIN}` with the variable unset.
 - `permissions` (`readonly P[]`), required. The kind's vocabulary. No `*` in a name.
 - `roles` (`Record<R, RoleDef>`), required. See [`RoleDef`](#roledef).
 - `owner` (`{ ownerCan: readonly P[] }`), optional. Makes the kind owned: one owner per scope, who also holds `ownerCan`. No role may name an `ownerCan` permission.

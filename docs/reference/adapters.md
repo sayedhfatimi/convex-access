@@ -16,7 +16,7 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 
 - `opts` (object), default `{}`:
   - `tokenLifetimeMs` (`number`), default `60_000`, the lifetime of Clerk's session token. The age of the token that carries `fva`. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open). `clerk()` throws unless it is a finite number, zero or more.
-  - `issuers` (`readonly string[]`), optional. When set, the adapter returns `null` for a token whose issuer (trailing slash ignored) is not listed. An empty list accepts none. Use it to [`combine`](#combine) adapters. Throws `clerk(): issuers ...` when an issuer is empty or looks built from an unset environment variable (it starts with `undefined` or `null`, or has such a segment).
+  - `issuers` (`readonly string[]`), optional. When set, the adapter returns `null` for a token whose issuer (trailing slash ignored) is not listed. An empty list accepts none. Use it to [`combine`](#combine) adapters. Throws `clerk(): issuers ...` when an issuer is empty or looks built from an unset environment variable, by the same rule as a policy's [`issuers`](policy.md#scopekinddef).
 
 **Returns:** an [`Adapter`](#adapter). Its caller has:
 

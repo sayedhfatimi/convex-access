@@ -14,7 +14,8 @@ export type { Adapter } from "./types.js";
 /**
  * Adapter for WorkOS AuthKit. `verifiedAt` is the sign-in time (`auth_time`),
  * so it only ever ages until the user signs in again.
- * Email-bound invitations need `email_verified` in your JWT template.
+ * Email-bound invitations need `email` and `email_verified`, which a default
+ * AuthKit access token lacks: add both with a WorkOS JWT template.
  *
  * With `issuers`, the adapter answers only for tokens from those issuers and
  * returns `null` for any other, so `combine` can pick an adapter by issuer.

@@ -289,7 +289,13 @@ describe("issuers option", () => {
       ["convexAuth", (issuers) => convexAuth({ issuers })],
     ];
     for (const [name, build] of make) {
-      for (const bad of ["undefined/oauth", "https://x/null", "", " "]) {
+      for (const bad of [
+        "undefined/oauth",
+        "https://x/null",
+        "https://",
+        "",
+        " ",
+      ]) {
         expect(() => build([CLERK, bad]), `${name} ${bad}`).toThrow(
           new RegExp(`${name}\\(\\).*environment variable.*unset`),
         );

@@ -55,7 +55,7 @@ export const accessWithStepUp = defineAccess(components.access, {
 });
 ```
 
-A longer value makes a sign-in look older, so step-up fails closed. A shorter one makes it look newer than it is, so step-up fails open.
+A longer value makes a sign-in look older, so step-up fails closed. A shorter one makes it look newer than it is, so step-up fails open. Because even a fresh sign-in looks `tokenLifetimeMs` old, a `freshWithin` window shorter than `tokenLifetimeMs` can never pass: keep windows of a few minutes or more.
 
 ## Next steps
 

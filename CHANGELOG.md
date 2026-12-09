@@ -16,3 +16,8 @@ The first release.
 - `withAccessRules` for record-level rules over convex-helpers' row-level security, deny by default per operation.
 - `register` for apps' convex-test suites.
 - Docs with type-checked samples and an API reference.
+
+### Fixed before release (live tests)
+
+- `defineAccess` and the adapters' `issuers` option reject an issuer that an unset or blank environment variable left behind (`undefined/oauth`, `https://`, `/oauth`, an `undefined` entry), naming the scope kind, grant kind or adapter. Such an issuer used to pass validation and then silently deny everyone.
+- Clerk docs: the `convex` JWT template must carry `email_verified`, and step-up (`freshWithin`) needs Clerk's session token, because a JWT template can't carry `fva`. WorkOS docs: a default AuthKit access token has no email claims, so email invitations need the environment's JWT template.
