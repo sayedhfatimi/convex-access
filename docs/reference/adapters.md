@@ -111,7 +111,7 @@ Try adapters in order and return the first caller found, or `null`. It needs no 
 
 **Parameters:**
 
-- `adapters` ([`Adapter[]`](#adapter)), the adapters, in order.
+- `adapters` ([`Adapter[]`](#adapter)), required. The adapters, in order.
 
 **Returns:** an [`Adapter`](#adapter).
 

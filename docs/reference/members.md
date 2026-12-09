@@ -178,7 +178,8 @@ Move the owner flag to another member. Owner only; staff reach never can. It wor
 - `to` (`string`), required. The new owner: a member who is not suspended.
 - `opts` (object), optional:
   - `freshWithin` (`number`), optional. The owner's `verifiedAt` must be at most this many milliseconds old.
-  - `reason`, `metadata`: as in [`ChangeOptions`](#changeoptions).
+  - `reason` (`string`), optional. As in [`ChangeOptions`](#changeoptions).
+  - `metadata` (`unknown`), optional. As in [`ChangeOptions`](#changeoptions).
 
 **Returns:** `Promise<null>`.
 

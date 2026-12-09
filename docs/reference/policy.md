@@ -14,7 +14,7 @@ Declare a policy apart from `defineAccess`, keeping its literal names. It return
 
 **Parameters:**
 
-- `policy` ([`Policy`](#policy)), required.
+- `policy` ([`Policy`](#policy-1)), required.
 
 **Returns:** the same policy, typed with its literal names.
 
