@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.superpowers/
+.remember/
+.env*
+!.env.example
+*.tsbuildinfo
