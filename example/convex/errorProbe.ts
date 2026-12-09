@@ -1,5 +1,5 @@
-import { components } from "./_generated/api";
-import { internalMutation } from "./_generated/server";
+import { components } from "./_generated/api.js";
+import { internalMutation } from "./_generated/server.js";
 
 /**
  * Tries to revoke the owner, so the component's CONFLICT reaches the app.

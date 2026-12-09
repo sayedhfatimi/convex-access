@@ -8,15 +8,15 @@ import {
   type Rules,
   type Who as RulesWho,
   withAccessRules,
-} from "../../src/rls";
-import type { DataModel } from "./_generated/dataModel";
+} from "../../src/rls/index.js";
+import type { DataModel } from "./_generated/dataModel.js";
 import {
   type MutationCtx,
   mutation,
   type QueryCtx,
   query,
-} from "./_generated/server";
-import { access } from "./access";
+} from "./_generated/server.js";
+import { access } from "./access.js";
 
 const blog = (blogId: string) => access.scope("blog", blogId);
 

@@ -3,8 +3,8 @@
  * `bunx convex run probes:<name>` against a local backend.
  */
 
-import { newToken } from "../../src/shared/token";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { newToken } from "../../src/shared/token.js";
+import { internalMutation, internalQuery } from "./_generated/server.js";
 
 const hex = (buf: ArrayBuffer) =>
   [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");

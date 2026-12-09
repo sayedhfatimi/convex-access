@@ -13,9 +13,9 @@ import {
   paginationOptsValidator,
 } from "convex/server";
 import { v } from "convex/values";
-import { clerk } from "../../src/adapters/clerk";
-import { convexAuth } from "../../src/adapters/convexAuth";
-import { workos } from "../../src/adapters/workos";
+import { clerk } from "../../src/adapters/clerk.js";
+import { convexAuth } from "../../src/adapters/convexAuth.js";
+import { workos } from "../../src/adapters/workos.js";
 import {
   type Adapter,
   type Caller,
@@ -23,10 +23,10 @@ import {
   defineAccess,
   definePolicy,
   type ResolveSubject,
-} from "../../src/client";
-import { type Rules, type Who, withAccessRules } from "../../src/rls";
-import { components, internal } from "./_generated/api";
-import type { DataModel } from "./_generated/dataModel";
+} from "../../src/client/index.js";
+import { type Rules, type Who, withAccessRules } from "../../src/rls/index.js";
+import { components, internal } from "./_generated/api.js";
+import type { DataModel } from "./_generated/dataModel.js";
 import {
   httpAction,
   internalAction,
@@ -35,7 +35,7 @@ import {
   mutation,
   type QueryCtx,
   query,
-} from "./_generated/server";
+} from "./_generated/server.js";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;

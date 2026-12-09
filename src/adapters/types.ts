@@ -1,5 +1,5 @@
 import type { Auth, GenericActionCtx, GenericDataModel } from "convex/server";
-import type { Caller } from "../shared/types";
+import type { Caller } from "../shared/types.js";
 
 /** What an adapter needs from a Convex function context. */
 export type AdapterCtx = {

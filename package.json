@@ -30,7 +30,8 @@
     "lint:fix": "biome check --write .",
     "test": "vitest run --typecheck",
     "test:watch": "vitest --typecheck --clearScreen false",
-    "check": "biome check . && tsc --noEmit && tsc --noEmit -p example/convex && vitest run --typecheck"
+    "smoke:esm": "tsc --project ./tsconfig.build.json && node scripts/esm-smoke.mjs",
+    "check": "biome check . && tsc --noEmit && tsc --noEmit -p example/convex && vitest run --typecheck && bun run smoke:esm"
   },
   "files": [
     "dist",

@@ -1,6 +1,6 @@
-import { normalizeIssuer } from "../shared/issuer";
-import { allows } from "../shared/match";
-import type { GrantKindDef, Policy, ScopeKindDef } from "./types";
+import { normalizeIssuer } from "../shared/issuer.js";
+import { allows } from "../shared/match.js";
+import type { GrantKindDef, Policy, ScopeKindDef } from "./types.js";
 
 export { normalizeIssuer };
 

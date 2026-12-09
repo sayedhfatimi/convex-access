@@ -5,11 +5,11 @@ import {
   type EvaluateInput,
   evaluate,
   holdings,
-} from "../policy/evaluate";
-import type { Policy, ScopeKindDef } from "../policy/types";
-import { accessError } from "../shared/errors";
-import type { Caller, Lookup, ScopeRef } from "../shared/types";
-import type { RunQueryCtx } from "./caller";
+} from "../policy/evaluate.js";
+import type { Policy, ScopeKindDef } from "../policy/types.js";
+import { accessError } from "../shared/errors.js";
+import type { Caller, Lookup, ScopeRef } from "../shared/types.js";
+import type { RunQueryCtx } from "./caller.js";
 
 /** The scope id of a singleton kind, and of the `reachFrom` scope. */
 export const SINGLETON_ID = "default";

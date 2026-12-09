@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { vActor, vAuditAction, vCaller, vGrantVisibility } from "./validators";
+import {
+  vActor,
+  vAuditAction,
+  vCaller,
+  vGrantVisibility,
+} from "./validators.js";
 
 describe("validators", () => {
   it("expose the expected kinds", () => {

@@ -1,6 +1,6 @@
 import { httpRouter } from "convex/server";
-import { httpAction } from "./_generated/server";
-import { access } from "./access";
+import { httpAction } from "./_generated/server.js";
+import { access } from "./access.js";
 
 const http = httpRouter();
 

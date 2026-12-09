@@ -1,7 +1,7 @@
-import { clerk } from "../../src/adapters/clerk";
-import { defineAccess, definePolicy } from "../../src/client";
-import { components, internal } from "./_generated/api";
-import { type DatabaseReader, internalMutation } from "./_generated/server";
+import { clerk } from "../../src/adapters/clerk.js";
+import { defineAccess, definePolicy } from "../../src/client/index.js";
+import { components, internal } from "./_generated/api.js";
+import { type DatabaseReader, internalMutation } from "./_generated/server.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 

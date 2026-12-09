@@ -1,15 +1,15 @@
 import type { Auth, PaginationOptions, PaginationResult } from "convex/server";
-import { readIdentity } from "../adapters/identity";
+import { readIdentity } from "../adapters/identity.js";
 import type {
   GrantKindOf,
   KindOf,
   Policy,
   RoleOf,
   ScopeKindDef,
-} from "../policy/types";
-import { accessError } from "../shared/errors";
-import { sha256Hex } from "../shared/token";
-import type { Actor, ScopeRef } from "../shared/types";
+} from "../policy/types.js";
+import { accessError } from "../shared/errors.js";
+import { sha256Hex } from "../shared/token.js";
+import type { Actor, ScopeRef } from "../shared/types.js";
 import {
   type AcceptResult,
   type AssignResult,
@@ -27,8 +27,8 @@ import {
   peek,
   resolveScope,
   rolesBelow,
-} from "./admin";
-import type { RunQueryCtx } from "./caller";
+} from "./admin.js";
+import type { RunQueryCtx } from "./caller.js";
 
 /** A context the system path runs in: mutation, action or HTTP action. */
 export type SystemCtx = ChangeCtx & { auth: Auth };

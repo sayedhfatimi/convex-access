@@ -1,7 +1,7 @@
-import { allows } from "../shared/match";
-import type { Caller, Lookup } from "../shared/types";
-import type { RoleDef, ScopeKindDef } from "./types";
-import { normalizeIssuer } from "./validate";
+import { allows } from "../shared/match.js";
+import type { Caller, Lookup } from "../shared/types.js";
+import type { RoleDef, ScopeKindDef } from "./types.js";
+import { normalizeIssuer } from "./validate.js";
 
 /** The outcome of a check. A denial carries nothing else. */
 export type Decision = {

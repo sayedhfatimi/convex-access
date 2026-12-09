@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newToken, sha256Hex } from "./token";
+import { newToken, sha256Hex } from "./token.js";
 
 describe("newToken", () => {
   it("is 43 base64url characters", () => {

@@ -14,7 +14,7 @@ import {
   evaluate,
   holdings,
   isFresh,
-} from "../policy/evaluate";
+} from "../policy/evaluate.js";
 import {
   type AdminPermissions,
   DEFAULT_ADMIN_PERMISSIONS,
@@ -23,25 +23,25 @@ import {
   type Policy,
   type RoleOf,
   type ScopeKindDef,
-} from "../policy/types";
-import { accessError } from "../shared/errors";
-import { normalizeIssuer } from "../shared/issuer";
-import { newToken, sha256Hex } from "../shared/token";
+} from "../policy/types.js";
+import { accessError } from "../shared/errors.js";
+import { normalizeIssuer } from "../shared/issuer.js";
+import { newToken, sha256Hex } from "../shared/token.js";
 import type {
   Actor,
   AuditAction,
   Caller,
   GrantVisibility,
   ScopeRef,
-} from "../shared/types";
-import type { RunQueryCtx } from "./caller";
+} from "../shared/types.js";
+import type { RunQueryCtx } from "./caller.js";
 import {
   type CheckResult,
   type Compiled,
   gather,
   kindDefOf,
   scopeRef,
-} from "./checks";
+} from "./checks.js";
 
 /** A context that can run mutations: mutation, action or HTTP action. */
 export type RunMutationCtx = Pick<

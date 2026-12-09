@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Policy } from "./types";
-import { validatePolicy } from "./validate";
+import type { Policy } from "./types.js";
+import { validatePolicy } from "./validate.js";
 
 /** A fresh, valid policy each call, so a test can break one thing. */
 function base(): Policy {
