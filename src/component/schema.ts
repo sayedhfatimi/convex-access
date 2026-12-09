@@ -105,6 +105,10 @@ export default defineSchema({
     invitationId: v.optional(v.id("invitations")),
     /** Visibility of the grant a grant-related entry is about. */
     grantVisibility: v.optional(vGrantVisibility),
+    /** The grant the actor made the change through, when there was one. */
+    actingGrantId: v.optional(v.id("grants")),
+    /** That grant's visibility (the strictest, when several were involved). */
+    actingGrantVisibility: v.optional(vGrantVisibility),
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
   })

@@ -643,21 +643,21 @@ describe("changes made through a grant", () => {
       subject: "h1",
       role: "viewer",
       actor: user("hal"),
-      actingGrantId: hidden,
+      actingGrantIds: [hidden],
     });
     await t.mutation(api.members.assign, {
       ...org,
       subject: "l1",
       role: "viewer",
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     await t.mutation(api.members.assign, {
       ...org,
       subject: "v1",
       role: "viewer",
       actor: user("vic"),
-      actingGrantId: shown,
+      actingGrantIds: [shown],
     });
     const [h1] = await auditOf(t, "member.assigned").then((rows) =>
       rows.filter((r) => r.subject === "h1"),
@@ -673,13 +673,13 @@ describe("changes made through a grant", () => {
       ...org,
       subject: "l1",
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     await t.mutation(api.members.resume, {
       ...org,
       subject: "l1",
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     const inv = await t.mutation(api.invitations.create, {
       ...org,
@@ -689,12 +689,12 @@ describe("changes made through a grant", () => {
       tokenHash: "hash-acting-1",
       expiresAt: Date.now() + 3_600_000,
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     await t.mutation(api.invitations.revoke, {
       invitationId: inv,
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     const opened = await t.mutation(api.grants.open, {
       ...org,
@@ -705,18 +705,18 @@ describe("changes made through a grant", () => {
       visibility: "visible",
       expiresAt: Date.now() + 3_600_000,
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     await t.mutation(api.grants.close, {
       grantId: opened,
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     await t.mutation(api.members.revoke, {
       ...org,
       subject: "l1",
       actor: user("lea"),
-      actingGrantId: late,
+      actingGrantIds: [late],
     });
     seen = await ownerActions(t);
     for (const hiddenWhileOpen of [
@@ -730,15 +730,72 @@ describe("changes made through a grant", () => {
     ]) {
       expect(seen).not.toContain(hiddenWhileOpen);
     }
-    // Once Lea's grant closes, what she did is shown, except entries about a
-    // grant of their own, which fail closed (their grantId is their own).
+    // Once Lea's grant closes, what she did is shown, the entries about
+    // Sue's visible grant included.
     await t.mutation(api.grants.close, { grantId: late, actor: sys });
     seen = await ownerActions(t);
     expect(seen).toContain("member.assigned:l1");
     expect(seen).toContain("member.revoked:l1");
     expect(seen).toContain("invitation.created:");
-    expect(seen).not.toContain("grant.opened:sue");
+    expect(seen).toContain("grant.opened:sue");
     expect(seen).not.toContain("member.assigned:h1");
+  });
+
+  test("an entry about one afterClose grant made through another stays hidden until both close", async () => {
+    const t = await setup();
+    const late = await grant(t, "lea", {
+      role: "admin",
+      visibility: "afterClose",
+      actor: sys,
+    });
+    const other = await t.mutation(api.grants.open, {
+      ...org,
+      subject: "oz",
+      role: "viewer",
+      grantKind: "breakglass",
+      reason: "incident",
+      visibility: "afterClose",
+      expiresAt: Date.now() + 3_600_000,
+      actor: user("lea"),
+      actingGrantIds: [late],
+    });
+    const [entry] = (await auditOf(t, "grant.opened")).filter(
+      (e) => e.subject === "oz",
+    );
+    expect(entry).toMatchObject({
+      grantId: other,
+      actingGrantId: late,
+      actingGrantVisibility: "afterClose",
+    });
+    expect(await ownerActions(t)).not.toContain("grant.opened:oz");
+    // Closing the entry's own grant is not enough while Lea's is open.
+    await t.mutation(api.grants.close, { grantId: other, actor: sys });
+    expect(await ownerActions(t)).not.toContain("grant.opened:oz");
+    await t.mutation(api.grants.close, { grantId: late, actor: sys });
+    expect(await ownerActions(t)).toContain("grant.opened:oz");
+  });
+
+  test("with several acting grants, the strictest decides", async () => {
+    const t = await setup();
+    const shown = await grant(t, "vic", { role: "admin", actor: sys });
+    const hidden = await grant(t, "vic", {
+      role: "viewer",
+      visibility: "hidden",
+      actor: sys,
+    });
+    await t.mutation(api.invitations.create, {
+      ...org,
+      role: "viewer",
+      target: "x",
+      bind: "bearer",
+      tokenHash: "hash-acting-2",
+      expiresAt: Date.now() + 3_600_000,
+      actor: user("vic"),
+      actingGrantIds: [shown, hidden],
+    });
+    const [entry] = await auditOf(t, "invitation.created");
+    expect(entry).toMatchObject({ actingGrantVisibility: "hidden" });
+    expect(await ownerActions(t)).not.toContain("invitation.created:");
   });
 });
 

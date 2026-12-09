@@ -1109,12 +1109,16 @@ const shared = defineAccess(components.access, {
           rank: 4,
           can: ["members.manage", "members.invite", "grants.open"],
         },
-        manager: { rank: 3, can: ["members.manage"] },
+        manager: { rank: 3, can: ["members.manage", "members.invite"] },
         viewer: { rank: 1, can: ["grants.open"] },
       },
     },
   },
-  grants: { breakglass: { visibility: "afterClose", maxDurationMs: HOUR } },
+  grants: {
+    breakglass: { visibility: "afterClose", maxDurationMs: HOUR },
+    quiet: { visibility: "hidden", maxDurationMs: HOUR },
+    help: { maxDurationMs: HOUR },
+  },
 });
 
 describe("actor and view rules beyond the example policy", () => {
@@ -1238,5 +1242,40 @@ describe("actor and view rules beyond the example policy", () => {
         .map((i) => i.role)
         .sort(),
     ).toEqual(["manager", "viewer"]);
+  });
+
+  test("an invitation needing the grants permission from a hidden grant is hidden from the owner", async () => {
+    const { t, component, seed } = setup();
+    await seed.scope("shop", "s1", { subject: "owen", role: "admin" });
+    // Mo invites through his membership (manager) and holds the grants
+    // permission only through a hidden grant (viewer).
+    await seed.member("shop", "s1", "mo", "manager");
+    await t.mutation(component.grants.open, {
+      kind: "shop",
+      scopeId: "s1",
+      subject: "mo",
+      role: "viewer",
+      grantKind: "quiet",
+      reason: "court order",
+      visibility: "hidden",
+      expiresAt: Date.now() + HOUR,
+      actor: { type: "system", name: "test" },
+    });
+    const shop = shared.scope("shop", "s1");
+    const mo = t.withIdentity({ issuer: ONE, subject: "mo" });
+    const { invitationId } = await mo.run((ctx) =>
+      shared.invite(ctx, shop, {
+        target: "x@example.com",
+        role: "viewer",
+        grant: { kind: "help", reason: "onboarding", durationMs: HOUR },
+      }),
+    );
+    await mo.run((ctx) => shared.revokeInvitation(ctx, shop, invitationId));
+    const owen = t.withIdentity({ issuer: ONE, subject: "owen" });
+    const actions = (
+      await owen.run((ctx) => shared.listAudit(ctx, shop, page))
+    ).page.map((e) => e.action);
+    expect(actions).not.toContain("invitation.created");
+    expect(actions).not.toContain("invitation.revoked");
   });
 });

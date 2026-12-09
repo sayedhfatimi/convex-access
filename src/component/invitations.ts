@@ -81,8 +81,8 @@ export const create = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.id("invitations"),
   handler: async (ctx, args) => {
@@ -146,7 +146,7 @@ export const create = mutation({
           args.metadata,
         ),
       },
-      await actingGrant(ctx, args.actingGrantId),
+      await actingGrant(ctx, args.actingGrantIds),
     );
     return id;
   },
@@ -314,13 +314,13 @@ export const revoke = mutation({
     scope: v.optional(v.object({ kind: v.string(), scopeId: v.string() })),
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.null(),
   handler: async (
     ctx,
-    { invitationId, actor, scope, reason, metadata, actingGrantId },
+    { invitationId, actor, scope, reason, metadata, actingGrantIds },
   ) => {
     const inv = await ctx.db.get(invitationId);
     if (
@@ -346,7 +346,7 @@ export const revoke = mutation({
         reason,
         metadata: withAppMetadata(undefined, metadata),
       },
-      await actingGrant(ctx, actingGrantId),
+      await actingGrant(ctx, actingGrantIds),
     );
     return null;
   },

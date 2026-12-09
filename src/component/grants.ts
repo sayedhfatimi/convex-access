@@ -65,14 +65,14 @@ export const open = mutation({
     expiresAt: v.number(),
     actor: vActor,
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.id("grants"),
-  handler: async (ctx, { actingGrantId, ...args }) =>
+  handler: async (ctx, { actingGrantIds, ...args }) =>
     await openGrant(ctx, {
       ...args,
-      acting: await actingGrant(ctx, actingGrantId),
+      acting: await actingGrant(ctx, actingGrantIds),
     }),
 });
 
@@ -82,11 +82,14 @@ export const close = mutation({
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
-    /** The grant the actor acted through; stamped on the entry. */
-    actingGrantId: v.optional(v.id("grants")),
+    /** The grants the actor acted through (one per decision); stamped on the entry. */
+    actingGrantIds: v.optional(v.array(v.id("grants"))),
   },
   returns: v.null(),
-  handler: async (ctx, { grantId, actor, reason, metadata, actingGrantId }) => {
+  handler: async (
+    ctx,
+    { grantId, actor, reason, metadata, actingGrantIds },
+  ) => {
     const grant = await ctx.db.get(grantId);
     if (!grant) throw accessError("NOT_FOUND", "Grant does not exist");
     await closeGrant(
@@ -96,7 +99,7 @@ export const close = mutation({
       "revoked",
       reason,
       metadata,
-      await actingGrant(ctx, actingGrantId),
+      await actingGrant(ctx, actingGrantIds),
     );
     return null;
   },

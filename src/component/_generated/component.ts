@@ -113,7 +113,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -224,7 +224,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -278,7 +278,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -367,7 +367,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -412,7 +412,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -511,7 +511,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -534,7 +534,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
@@ -557,7 +557,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          actingGrantId?: string;
+          actingGrantIds?: Array<string>;
           actor:
             | { issuer: string; role?: string; subject: string; type: "user" }
             | {
