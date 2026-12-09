@@ -1,5 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 — 2026-12-09
 
-- Scaffold the package.
+The first release.
+
+### Added
+
+- A Convex component, `access`, that keeps scopes, memberships, time-limited grants, single-use invitations and an audit trail, and enforces the rules that need no policy: one owner per owned scope, nothing that removes the last owner, one audit entry per change, exact grant expiry.
+- A typed policy declared in code (`definePolicy`, `defineAccess`): scope kinds, roles with ranks, permissions and wildcards, owner-only permissions, signed-in and anonymous baselines, grant kinds with their own issuers and maximum durations, and staff reach into customer scopes. Permission typos are type errors; a bad policy throws at load.
+- Checks that derive the caller from `ctx`: `require`, `can`, `permissions`, `caller`, with issuer locking per scope kind, `atLeast` rank checks and `freshWithin` step-up.
+- Actor-checked changes with rank ceilings (inclusive or strict): create a scope, assign, revoke, suspend, resume, leave, transfer ownership, invite, accept, revoke invitations, open and close grants, and lists with owner and admin views.
+- `asSystem(name, reason)` for internal functions, crons and webhooks, including accepting an invitation for a webhook-verified subject, deleting a scope, erasing a subject or an email address, and purging old audit entries.
+- `verifiedCaller` and `withCaller` for machine credentials your server verified.
+- Adapters for Clerk (`fva` step-up, `tokenLifetimeMs`), WorkOS and Convex Auth 2.x, each with an optional `issuers` filter, and `combine`.
+- `withAccessRules` for record-level rules over convex-helpers' row-level security, deny by default per operation.
+- `register` for apps' convex-test suites.
+- Docs with type-checked samples and an API reference.
