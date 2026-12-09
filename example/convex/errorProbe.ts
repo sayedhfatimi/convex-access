@@ -1,8 +1,11 @@
 import { components } from "./_generated/api";
-import { mutation } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 
-/** Tries to revoke the owner, so the component's CONFLICT reaches the app. */
-export const revokeOwner = mutation({
+/**
+ * Tries to revoke the owner, so the component's CONFLICT reaches the app.
+ * Internal: it acts as the system, with no caller.
+ */
+export const revokeOwner = internalMutation({
   args: {},
   handler: async (ctx) => {
     await ctx.runMutation(components.access.members.revoke, {
@@ -15,7 +18,7 @@ export const revokeOwner = mutation({
 });
 
 /** Creates the probe scope with its owner. */
-export const seed = mutation({
+export const seed = internalMutation({
   args: {},
   handler: async (ctx) => {
     await ctx.runMutation(components.access.scopes.create, {
