@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Documentation only; no change to the component's API or behaviour.
+
+### Fixed
+
+- The `clerk()` reference's `tokenLifetimeMs` row ends its default with a full stop, so the docs site renders it as a parameter row.
+
 ## 0.1.1 — 2026-12-09
 
 Documentation only; no change to the component's API or behaviour.
