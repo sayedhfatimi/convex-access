@@ -550,12 +550,16 @@ describe("evaluate", () => {
     ).toEqual(DENIED);
   });
 
-  it("reach never passes atLeast owner-level checks", () => {
+  it("reach can't satisfy org.delete", () => {
     expect(
       allowed(viaReach(staff(), "ops", { permission: "org.delete" })),
     ).toBe(false);
-    expect(allowed(viaReach(staff(), "ops", { atLeast: "admin" }))).toBe(false);
-    expect(allowed(viaReach(staff(), "ops", { atLeast: "quant" }))).toBe(true);
+  });
+
+  it("reach never passes atLeast", () => {
+    for (const role of ["admin", "quant", "risk_manager", "viewer"]) {
+      expect(viaReach(staff(), "ops", { atLeast: role })).toEqual(DENIED);
+    }
   });
 
   it("atLeast compares ranks; ties pass", () => {
@@ -716,15 +720,17 @@ describe("canAssign", () => {
     expect(effectiveRank(org, DENIED)).toBe(Number.NEGATIVE_INFINITY);
   });
 
-  it("reach rank sits just below the top role and effectiveRank stays below Infinity", () => {
+  it("reach rank can assign admin but effectiveRank stays below Infinity", () => {
     const reach = viaReach(staff(), "ops", { permission: "members.manage" });
     if (reach === "reverify") throw new Error("unexpected reverify");
     const rank = effectiveRank(org, reach);
-    expect(rank).toBe(3.5);
+    expect(rank).toBe(4.5);
     expect(rank).toBeLessThan(Number.POSITIVE_INFINITY);
-    expect(canAssign(org, rank, "quant")).toBe(true);
-    expect(canAssign(org, rank, "viewer", "risk_manager")).toBe(true);
-    expect(canAssign(org, rank, "admin")).toBe(false);
-    expect(canAssign(org, rank, "viewer", "admin")).toBe(false);
+    const strict: ScopeKindDef = { ...org, ceiling: "strict" };
+    for (const kind of [org, strict]) {
+      expect(canAssign(kind, rank, "admin")).toBe(true);
+      expect(canAssign(kind, rank, "viewer", "admin")).toBe(true);
+      expect(canAssign(kind, rank, "quant", "risk_manager")).toBe(true);
+    }
   });
 });
