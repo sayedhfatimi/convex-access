@@ -140,6 +140,16 @@ export const create = mutation({
   },
 });
 
+/** One invitation's view by id (never its hash); `null` when there is none. */
+export const get = query({
+  args: { invitationId: v.id("invitations") },
+  returns: v.union(v.null(), vInvitationView),
+  handler: async (ctx, { invitationId }) => {
+    const inv = await ctx.db.get(invitationId);
+    return inv ? toView(inv, Date.now()) : null;
+  },
+});
+
 export const peek = query({
   args: { tokenHash: v.string() },
   returns: v.union(v.null(), vInvitationView),
@@ -189,6 +199,14 @@ export const accept = mutation({
     }
     if (inv.expiresAt <= now) {
       throw accessError("INVALID", "Invitation has expired");
+    }
+    // Nobody accepts their own invitation: it would renew a grant past its
+    // limit, or turn a grant into a membership, with no one else involved.
+    if (
+      inv.createdBySubject !== undefined &&
+      inv.createdBySubject === args.subject
+    ) {
+      throw accessError("FORBIDDEN", "You can't accept your own invitation");
     }
     // [D4] Email binding, deny by default: needs a non-blank email equal to the
     // target AND `emailVerified === true` (a missing claim is refused). "bearer"

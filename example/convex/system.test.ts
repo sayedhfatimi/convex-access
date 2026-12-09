@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { register } from "../../src/test.js";
-import { internal } from "./_generated/api.js";
+import { api, internal } from "./_generated/api.js";
 import schema from "./schema.js";
 
 const STAFF = "https://staff";
@@ -63,21 +63,19 @@ describe("the system path", () => {
       role: "super_admin",
       isOwner: false,
     });
+    // One change, one entry: the first member rides on scope.created.
     const entries = await audit("platform", "default");
-    expect(entries.map((e) => e.action).sort()).toEqual([
-      "member.assigned",
-      "scope.created",
-    ]);
+    expect(entries.map((e) => e.action)).toEqual(["scope.created"]);
+    expect(entries[0].subject).toBe("root");
     for (const e of entries) {
       expect(e.actor).toEqual({ type: "system", name: "bootstrap" });
       expect(e.reason).toBe("first platform setup");
     }
 
     // allowSignedIn opts in explicitly.
-    await signedIn.mutation(internal.staff.assignStaff, {
+    await signedIn.mutation(internal.staff.assignStaffSignedIn, {
       subject: "sam",
       role: "ops",
-      allowSignedIn: true,
     });
     expect(await member("platform", "default", "sam")).toMatchObject({
       role: "ops",
@@ -170,6 +168,36 @@ describe("the system path", () => {
       subject: "sam",
       reason: "provider sign-up webhook",
     });
+  });
+
+  test("a grant accepted through the system keeps the inviter's reason on grant.opened", async () => {
+    const { t, audit } = setup();
+    await t.mutation(internal.staff.createOrg, {
+      orgId: "acme",
+      owner: { subject: "alice", role: "admin" },
+    });
+    const { token } = await t
+      .withIdentity({ issuer: CUSTOMER, subject: "alice" })
+      .mutation(api.orgs.invite, {
+        orgId: "acme",
+        target: "sam@staff.example",
+        role: "viewer",
+        grant: { kind: "support", reason: "ticket 42", durationMs: HOUR },
+      });
+    const res = await t.mutation(internal.staff.acceptForWebhook, {
+      token,
+      subject: "sam",
+      email: "sam@staff.example",
+      emailVerified: true,
+    });
+    expect(res).toMatchObject({ outcome: "grant" });
+    const entries = await audit("org", "acme");
+    expect(entries.find((e) => e.action === "grant.opened")?.reason).toBe(
+      "ticket 42",
+    );
+    expect(
+      entries.find((e) => e.action === "invitation.accepted")?.reason,
+    ).toBe("provider sign-up webhook");
   });
 
   test("system recovery, scope deletion, erasure and retention", async () => {

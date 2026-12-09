@@ -92,7 +92,6 @@ describe("actor-checked changes", () => {
         orgId,
         subject: "max",
         role: "manager",
-        metadata: { ticket: "T-1" },
       }),
     ).toBe("assigned");
     // admin (4) is above.
@@ -148,17 +147,26 @@ describe("actor-checked changes", () => {
       issuer: CUSTOMER,
       role: "manager",
     });
-    expect(assigned?.metadata).toEqual({ app: { ticket: "T-1" } });
+    // The sample builds its metadata server-side; end users never supply it.
+    expect(assigned?.metadata).toEqual({ app: { via: "orgs.assign" } });
   });
 
   test("strict ceiling refuses an equal rank", async () => {
-    const { customer, member } = setup();
+    const { customer, member, audit } = setup();
     const tess = customer("tess");
-    // A non-owned kind: the creator becomes a member with the given role.
+    // A non-owned kind: the creator becomes a member with the given role,
+    // in one change with one audit entry.
     await tess.mutation(api.orgs.createTeam, { teamId: "t1" });
     expect(await member("team", "t1", "tess")).toMatchObject({
       role: "lead",
       isOwner: false,
+    });
+    const created = await audit("team", "t1");
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      action: "scope.created",
+      subject: "tess",
+      role: "lead",
     });
     expect(
       await tess.mutation(api.orgs.assignInTeam, {
@@ -639,6 +647,104 @@ describe("invitations through the client", () => {
     });
     expect(await member("org", "acme", "adam")).toMatchObject({
       role: "admin",
+    });
+  });
+
+  test("nobody accepts their own invitation: no grant renewal, no grant turned membership", async () => {
+    const { t, seed, member, customer, staff } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    // Sam holds a support grant as admin: he may invite and open grants.
+    await customer("alice").mutation(api.orgs.openGrant, {
+      orgId: "acme",
+      subject: "sam",
+      role: "admin",
+      kind: "support",
+      reason: "ticket 9",
+      durationMs: HOUR,
+    });
+    const sam = staff("sam", {
+      email: "sam@staff.example",
+      emailVerified: true,
+    });
+    const { token } = await sam.mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "sam@staff.example",
+      role: "admin",
+      grant: { kind: "support", reason: "renew myself", durationMs: HOUR },
+    });
+    expect(
+      await codeOf(sam.mutation(api.orgs.acceptInvitation, { token })),
+    ).toBe("FORBIDDEN");
+
+    // A customer break-glass holder can't turn the grant into a membership.
+    await t.mutation(internal.staff.openBreakglass, {
+      orgId: "acme",
+      subject: "gus",
+      role: "admin",
+      durationMs: HOUR,
+    });
+    const gus = customer("gus");
+    const bearer = await gus.mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "link",
+      role: "admin",
+      bind: "bearer",
+    });
+    expect(
+      await codeOf(
+        gus.mutation(api.orgs.acceptInvitation, { token: bearer.token }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(await member("org", "acme", "gus")).toBeNull();
+  });
+
+  test("revokeInvitation applies the ceiling, and a grant invitation needs the grants permission", async () => {
+    const { seed, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "mia", "manager");
+    const alice = customer("alice");
+    const mia = customer("mia");
+    const admin = await alice.mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "a@example.com",
+      role: "admin",
+    });
+    expect(
+      await codeOf(
+        mia.mutation(api.orgs.revokeInvitation, {
+          orgId: "acme",
+          invitationId: admin.invitationId,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    const support = await alice.mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "sam@staff.example",
+      role: "viewer",
+      grant: { kind: "support", reason: "ticket", durationMs: HOUR },
+    });
+    expect(
+      await codeOf(
+        mia.mutation(api.orgs.revokeInvitation, {
+          orgId: "acme",
+          invitationId: support.invitationId,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    // Within her ceiling and without a grant, she can.
+    const viewer = await alice.mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "v@example.com",
+      role: "viewer",
+    });
+    await mia.mutation(api.orgs.revokeInvitation, {
+      orgId: "acme",
+      invitationId: viewer.invitationId,
+    });
+    // The owner revokes any of them.
+    await alice.mutation(api.orgs.revokeInvitation, {
+      orgId: "acme",
+      invitationId: support.invitationId,
     });
   });
 

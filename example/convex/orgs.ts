@@ -41,10 +41,12 @@ export const assign = mutation({
     orgId: v.string(),
     subject: v.string(),
     role: vOrgRole,
-    metadata: v.optional(v.any()),
   },
-  handler: async (ctx, { orgId, subject, role, metadata }) =>
-    await access.assign(ctx, org(orgId), subject, role, { metadata }),
+  // Metadata is built server-side, never taken from the end user's args.
+  handler: async (ctx, { orgId, subject, role }) =>
+    await access.assign(ctx, org(orgId), subject, role, {
+      metadata: { via: "orgs.assign" },
+    }),
 });
 
 export const revoke = mutation({

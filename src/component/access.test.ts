@@ -48,6 +48,44 @@ describe("scopes.create", () => {
     });
   });
 
+  test("create with a first member: one mutation, one scope.created entry", async () => {
+    const t = make();
+    await t.mutation(api.scopes.create, {
+      kind: "team",
+      scopeId: "t1",
+      member: { subject: "tess", role: "lead" },
+      actor: user("tess"),
+      reason: "new team",
+    });
+    const rows = await t.run((ctx) => ctx.db.query("memberships").collect());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      subject: "tess",
+      role: "lead",
+      isOwner: false,
+    });
+    const audit = await auditOf(t);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      action: "scope.created",
+      subject: "tess",
+      role: "lead",
+      reason: "new team",
+    });
+    // An owner and a member together is a programming error.
+    expect(
+      await code(
+        t.mutation(api.scopes.create, {
+          kind: "team",
+          scopeId: "t2",
+          owner: { subject: "a", role: "lead" },
+          member: { subject: "b", role: "lead" },
+          actor: sys,
+        }),
+      ),
+    ).toBe("INVALID");
+  });
+
   test("create twice is CONFLICT", async () => {
     const t = await setup();
     expect(

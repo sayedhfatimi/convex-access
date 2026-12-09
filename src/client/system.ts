@@ -56,7 +56,8 @@ export type SystemAcceptCheck = (
 export type SystemAccess<Pol extends Policy> = {
   /**
    * Create a scope. `owner` becomes the owner of an owned kind, or the first
-   * member (with that role) of any other kind, singletons included.
+   * member (with that role) of any other kind, singletons included; one
+   * change, one `scope.created` entry.
    */
   createScope<K extends KindOf<Pol>>(
     ctx: SystemCtx,
@@ -110,6 +111,9 @@ export type SystemAccess<Pol extends Policy> = {
    * `bind: "email"`, pass the email and `emailVerified: true` only when your
    * server verified that email (a signed webhook payload); a missing or
    * false `emailVerified` is refused. `bind: "hook"` needs `acceptCheck`.
+   * The system reason goes on `invitation.accepted` (and a membership's
+   * entry); a grant invitation's `grant.opened` keeps the reason the
+   * inviter gave the grant. Nobody accepts an invitation they created.
    */
   acceptInvitationFor(
     ctx: SystemCtx,
@@ -213,21 +217,18 @@ export function systemMethods<Pol extends Policy>(
         }
         assertRole(kindDef, owner.role);
       }
-      await ctx.runMutation(component.scopes.create, {
+      // One mutation, one scope.created entry, with the first member on it.
+      const first = owner ? { subject: owner.subject, role: owner.role } : null;
+      return await ctx.runMutation(component.scopes.create, {
         ...ref(scope),
-        ...(owner && kindDef.owner ? { owner } : {}),
+        ...(first
+          ? kindDef.owner
+            ? { owner: first }
+            : { member: first }
+          : {}),
         actor,
         ...audit(o),
       });
-      if (owner && !kindDef.owner) {
-        await ctx.runMutation(component.members.assign, {
-          ...ref(scope),
-          ...owner,
-          actor,
-          ...audit(o),
-        });
-      }
-      return null;
     },
 
     async assign(ctx, given, subject, role, o) {

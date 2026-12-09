@@ -7,18 +7,30 @@ import { phase, runPhases } from "./lib/batch.js";
 import { closeGrant } from "./lib/grants.js";
 import { requireScope } from "./lib/scope.js";
 
-/** Create a scope, and its owner in the same mutation when one is given. */
+/**
+ * Create a scope, with its first member in the same mutation and the same
+ * `scope.created` entry: `owner` (owned kinds, `isOwner: true`) or `member`
+ * (other kinds). At most one of the two.
+ */
 export const create = mutation({
   args: {
     kind: v.string(),
     scopeId: v.string(),
     owner: v.optional(v.object({ subject: v.string(), role: v.string() })),
+    member: v.optional(v.object({ subject: v.string(), role: v.string() })),
     actor: vActor,
     reason: v.optional(v.string()),
     metadata: v.optional(v.any()),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, owner, actor, reason, metadata }) => {
+  handler: async (
+    ctx,
+    { kind, scopeId, owner, member, actor, reason, metadata },
+  ) => {
+    if (owner && member) {
+      throw accessError("INVALID", "Give an owner or a first member, not both");
+    }
+    const first = owner ?? member;
     const existing = await ctx.db
       .query("scopes")
       .withIndex("by_kind_scope", (q) =>
@@ -30,13 +42,13 @@ export const create = mutation({
     }
     const now = Date.now();
     await ctx.db.insert("scopes", { kind, scopeId, createdAt: now });
-    if (owner) {
+    if (first) {
       await ctx.db.insert("memberships", {
         kind,
         scopeId,
-        subject: owner.subject,
-        role: owner.role,
-        isOwner: true,
+        subject: first.subject,
+        role: first.role,
+        isOwner: owner !== undefined,
         grantedBy: actor,
         grantedBySubject: actorSubjectOf(actor),
         createdAt: now,
@@ -48,8 +60,8 @@ export const create = mutation({
       action: "scope.created",
       kind,
       scopeId,
-      subject: owner?.subject,
-      role: owner?.role,
+      subject: first?.subject,
+      role: first?.role,
       reason,
       metadata: withAppMetadata(undefined, metadata),
     });
