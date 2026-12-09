@@ -78,6 +78,11 @@ export function validatePolicy<P extends Policy>(policy: P): P {
             `${at}: can names "${pattern}", which matches none of the kind's permissions`,
           );
         }
+        if (kind.owner?.ownerCan.includes(pattern)) {
+          fail(
+            `${at}: can names "${pattern}", which is owner-only (in ownerCan); only the owner flag grants it`,
+          );
+        }
       }
       if (role.reach !== undefined) {
         if (name !== reachFrom) {
@@ -104,6 +109,11 @@ export function validatePolicy<P extends Policy>(policy: P): P {
             if (!targetKind.permissions.includes(permission)) {
               fail(
                 `${at}: reach into "${target}" lists "${permission}", which "${target}" does not declare`,
+              );
+            }
+            if (targetKind.owner?.ownerCan.includes(permission)) {
+              fail(
+                `${at}: reach into "${target}" lists "${permission}", which is owner-only (in "${target}" ownerCan)`,
               );
             }
           }

@@ -122,6 +122,23 @@ describe("validatePolicy", () => {
     expect(() => validatePolicy(p)).toThrow(/ops.*reach.*members\.raed/);
   });
 
+  it("rejects owner-only permissions in reach or an explicit can", () => {
+    const p = base();
+    role(p, "platform", "ops").reach = { org: ["org.delete"] };
+    expect(() => validatePolicy(p)).toThrow(
+      /ops.*reach.*org\.delete.*owner-only/,
+    );
+    const q = base();
+    role(q, "org", "admin").can = ["members.*", "org.delete"];
+    expect(() => validatePolicy(q)).toThrow(
+      /org.*admin.*org\.delete.*owner-only/,
+    );
+    // Wildcards stay allowed; evaluate withholds ownerCan from them.
+    const r = base();
+    role(r, "org", "admin").can = ["*"];
+    expect(() => validatePolicy(r)).not.toThrow();
+  });
+
   it("rejects * or a pattern in a reach list", () => {
     const p = base();
     role(p, "platform", "ops").reach = { org: ["*"] };
