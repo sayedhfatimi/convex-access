@@ -372,6 +372,16 @@ describe("actor-checked changes", () => {
         }),
       ),
     ).toBe("REVERIFY");
+    // A verification time in the future (beyond a minute of skew) is stale too.
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    expect(
+      await codeOf(
+        customer("alice", { fva: [0, -1], iat: future }).mutation(
+          api.orgs.transfer,
+          { orgId: "acme", to: "adam" },
+        ),
+      ),
+    ).toBe("REVERIFY");
     const fresh = customer("alice", { fva: [0, -1] });
     await fresh.mutation(api.orgs.transfer, { orgId: "acme", to: "adam" });
     expect(await member("org", "acme", "adam")).toMatchObject({

@@ -23,7 +23,7 @@ const MINUTE_MS = 60_000;
  * non-negative entry of `fva`. Set `tokenLifetimeMs` to your JWT template's
  * lifetime or longer: a longer assumed lifetime makes verification look
  * older and fails closed, a shorter one fails open. Defaults to 60 seconds,
- * Clerk's default token lifetime.
+ * Clerk's default token lifetime. A negative or non-finite value throws.
  *
  * With `issuers`, the adapter answers only for tokens from those issuers and
  * returns `null` for any other, so `combine` can pick an adapter by issuer.
@@ -32,6 +32,9 @@ export function clerk(
   opts: { tokenLifetimeMs?: number; issuers?: readonly string[] } = {},
 ): Adapter {
   const tokenLifetimeMs = opts.tokenLifetimeMs ?? 60_000;
+  if (!Number.isFinite(tokenLifetimeMs) || tokenLifetimeMs < 0) {
+    throw new Error("clerk(): tokenLifetimeMs must be a finite number >= 0");
+  }
   const accepts = issuerFilter(opts.issuers);
   return async ({ auth }) => {
     const identity = await readIdentity(auth);

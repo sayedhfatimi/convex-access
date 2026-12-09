@@ -22,9 +22,10 @@ export type Decision = {
    */
   patterns: string[];
   /**
-   * From `evaluate`: the best rank among the sources that pass this check
-   * (the owner `Infinity` only when the owner's source passes, reach just
-   * above the top role, otherwise the role's rank); the assignment ceiling
+   * From `evaluate`: the best rank among the own sources that pass this
+   * check, or reach's when only reach passes (the owner `Infinity` only when
+   * the owner's source passes, reach just above the top role, otherwise the
+   * role's rank); the assignment ceiling
    * for the checked admin permission. From `holdings`: the best rank held,
    * for display only. `-Infinity` on a denial.
    */
@@ -208,6 +209,24 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
   return out;
 }
 
+/** How far ahead of `now` a `verifiedAt` may be (clock skew) and still count. */
+export const MAX_CLOCK_SKEW_MS = 60_000;
+
+/**
+ * The one freshness rule, for `evaluate` and `transferOwnership`: a
+ * `verifiedAt` that is missing, not finite, or more than a minute ahead of
+ * `now` is stale; otherwise it is fresh when `now - verifiedAt <= freshWithin`.
+ */
+export function isFresh(
+  verifiedAt: number | undefined,
+  now: number,
+  freshWithin: number,
+): boolean {
+  if (verifiedAt === undefined || !Number.isFinite(verifiedAt)) return false;
+  if (verifiedAt > now + MAX_CLOCK_SKEW_MS) return false;
+  return now - verifiedAt <= freshWithin;
+}
+
 function decide(winner: Source, held: Source[], rank: number): Decision {
   const patterns = [...new Set(held.flatMap((s) => s.permissions))];
   return {
@@ -229,12 +248,13 @@ function decide(winner: Source, held: Source[], rank: number): Decision {
  * through the owner flag). An `atLeast`
  * check passes if the role exists and some membership, grant or baseline
  * source ranks at or above it; the owner passes every one, reach never does.
- * The reported role, `via` and `grantId` come from the passing source with
- * the highest rank (the one that sets the ceiling), ties broken by the
- * order membership, grant, baseline, reach.
+ * The reported role, `via`, `grantId` and `rank` come from the passing own
+ * source (membership, grant, baseline) with the highest rank, ties broken in
+ * that order; reach is reported only when no own source passes. So the
+ * ceiling is never lent by reach to a caller who passes on their own.
  *
  * `"reverify"` is returned only for a check that would otherwise pass, when
- * `freshWithin` is set and `caller.verifiedAt` is missing or too old.
+ * `freshWithin` is set and `caller.verifiedAt` is not fresh (`isFresh`).
  */
 export function evaluate(
   input: EvaluateInput,
@@ -256,22 +276,21 @@ export function evaluate(
 
   const held = sources(input, opts);
   const passing = held.filter(passes);
-  // The reported source is the one that sets the ceiling: the highest rank,
-  // ties broken by precedence (membership, grant, baseline, reach).
+  // The reported source is the one that sets the ceiling: among the caller's
+  // own sources (membership, grant, baseline) the highest rank, ties broken
+  // by that order; reach only when no own source passes.
+  const own = passing.filter((s) => s.via !== "reach");
   let winner: Source | undefined;
-  for (const s of passing) {
+  for (const s of own.length > 0 ? own : passing) {
     if (!winner || s.rank > winner.rank) winner = s;
   }
   if (!winner) return denied();
 
-  if (opts?.freshWithin !== undefined) {
-    const verifiedAt = input.caller?.verifiedAt;
-    if (
-      verifiedAt === undefined ||
-      !(input.now - verifiedAt <= opts.freshWithin)
-    ) {
-      return "reverify";
-    }
+  if (
+    opts?.freshWithin !== undefined &&
+    !isFresh(input.caller?.verifiedAt, input.now, opts.freshWithin)
+  ) {
+    return "reverify";
   }
   // Only sources that pass this check lend their rank: a source that doesn't
   // hold the permission (reach included) must not raise the ceiling.
@@ -299,8 +318,9 @@ export function holdings(
 
 /**
  * The actor's rank for the assignment ceiling: `decision.rank` of the
- * `evaluate` decision for the admin permission, the best rank among the
- * sources that pass it (the owner `Infinity`; reach half a rank above the
+ * `evaluate` decision for the admin permission, the best rank among the own
+ * sources that pass it, or reach's when only reach does (the owner
+ * `Infinity`; reach half a rank above the
  * kind's top role, so it can assign any role but never touch an owner;
  * otherwise the role's rank). A denial ranks `-Infinity`. Never pass a
  * `holdings()` result: its rank is for display.
