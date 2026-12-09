@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as access from "../access.js";
+import type * as checksProbe from "../checksProbe.js";
 import type * as errorProbe from "../errorProbe.js";
 import type * as probes from "../probes.js";
 
@@ -18,6 +20,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  access: typeof access;
+  checksProbe: typeof checksProbe;
   errorProbe: typeof errorProbe;
   probes: typeof probes;
 }>;

@@ -1,0 +1,108 @@
+import { clerk } from "../../src/adapters/clerk";
+import { defineAccess, definePolicy } from "../../src/client";
+import { components } from "./_generated/api";
+import type { DatabaseReader } from "./_generated/server";
+
+/** The example app's policy: staff, customer organisations and an app-wide kind. */
+export const policy = definePolicy({
+  scopes: {
+    platform: {
+      issuers: ["https://staff"],
+      singleton: true,
+      permissions: [
+        "workers.manage",
+        "members.invite",
+        "tickets.read",
+        "tickets.reply",
+        "users.read",
+      ],
+      roles: {
+        super_admin: { rank: 4, can: ["*"] },
+        ops: {
+          rank: 3,
+          can: ["workers.manage", "members.invite", "tickets.*"],
+          reach: { org: ["members.manage", "members.read"] },
+        },
+        support: { rank: 2, can: ["tickets.*", "users.read"] },
+        readonly: { rank: 1, can: ["users.read"] },
+      },
+    },
+    org: {
+      issuers: ["https://customer"],
+      permissions: [
+        "members.manage",
+        "members.read",
+        "members.invite",
+        "grants.open",
+        "bots.read",
+        "bots.write",
+        "risk.read",
+        "org.delete",
+      ],
+      owner: { ownerCan: ["org.delete"] },
+      roles: {
+        admin: {
+          rank: 4,
+          can: ["members.*", "grants.open", "bots.*", "risk.read"],
+        },
+        quant: { rank: 2, can: ["bots.*"] },
+        risk_manager: { rank: 2, can: ["risk.read", "bots.read"] },
+        viewer: { rank: 1, can: ["bots.read"] },
+      },
+    },
+    app: {
+      issuers: ["https://customer"],
+      permissions: ["app.use", "app.browse", "app.admin"],
+      signedIn: "user",
+      anonymous: "guest",
+      roles: {
+        admin: { rank: 3, can: ["app.*"] },
+        user: { rank: 2, can: ["app.use", "app.browse"] },
+        guest: { rank: 1, can: ["app.browse"] },
+      },
+    },
+    /** Machine callers: API keys the app verifies itself (`verifiedCaller`). */
+    feed: {
+      issuers: ["app:apikey"],
+      permissions: ["feed.read", "feed.write"],
+      roles: {
+        writer: { rank: 2, can: ["feed.*"] },
+        reader: { rank: 1, can: ["feed.read"] },
+      },
+    },
+  },
+  grants: {
+    support: {
+      issuers: ["https://staff"],
+      visibility: "visible",
+      maxDurationMs: 86_400_000,
+    },
+    breakglass: { visibility: "afterClose", maxDurationMs: 3_600_000 },
+  },
+});
+
+/** Checks for the example app, with callers from Clerk. */
+export const access = defineAccess(components.access, {
+  ...policy,
+  adapter: clerk(),
+});
+
+/**
+ * The same policy, but memberships are keyed by the app's own user id: the
+ * Clerk subject is mapped through the `users` table. No user row, no caller.
+ */
+export const accessByUser = defineAccess(components.access, {
+  ...policy,
+  adapter: clerk(),
+  resolveSubject: async (ctx, caller) => {
+    if (!ctx.db) return null;
+    const db = ctx.db as DatabaseReader;
+    const user = await db
+      .query("users")
+      .withIndex("by_provider_subject", (q) =>
+        q.eq("providerSubject", caller.subject),
+      )
+      .unique();
+    return user?._id ?? null;
+  },
+});
