@@ -37,7 +37,8 @@ The system path's methods, for one named system actor and one reason. It needs n
 ```ts
 export type SystemAccess<Pol extends Policy> = {
   /**
-   * Create a scope. `owner` becomes the owner of an owned kind, or the first
+   * Create a scope. `owner` becomes the owner of an owned kind (required
+   * there: an owned scope has exactly one owner from creation), or the first
    * member (with that role) of any other kind, singletons included; one
    * change, one `scope.created` entry.
    */
@@ -74,7 +75,7 @@ export type SystemAccess<Pol extends Policy> = {
     subject: string,
     opts?: SystemOptions,
   ): Promise<null>;
-  /** Move the owner flag to member `to`; also recovers a scope with no owner. */
+  /** Move the owner flag to member `to`; also recovers a legacy scope with no owner. */
   transferOwnership<K extends KindOf<Pol>>(
     ctx: SystemCtx,
     scope: ScopeRef<K>,
@@ -189,7 +190,7 @@ Create a scope, singletons included, optionally with its first member.
 - `ctx` (`MutationCtx | ActionCtx`), required.
 - `scope` ([`ScopeRef<K>`](access-client.md#scoperef)), required.
 - `opts` (object), optional:
-  - `owner` (object), optional. The first member: the owner of an owned kind, or a member with this role otherwise.
+  - `owner` (object), required for an owned kind, optional otherwise. The first member: the owner of an owned kind, or a member with this role otherwise.
     - `subject` (`string`), required.
     - `role` (`RoleOf<Pol, K>`), required.
   - `metadata` (`unknown`), optional. Stored on the audit entry under `metadata.app`.
@@ -199,13 +200,14 @@ Create a scope, singletons included, optionally with its first member.
 **Errors:**
 
 - `asSystem refuses to run in a signed-in call`: see [`SystemAccess`](#systemaccess). The code is `FORBIDDEN`.
+- `" has an owner; pass owner`: the kind is owned and `owner` is missing. The code is `INVALID`.
 - `The owner needs a subject`: `owner.subject` is blank. The code is `INVALID`.
 - `Unknown role`: `owner.role` is not a role of the kind. The code is `INVALID`.
 
 **Behaviour:**
 
 - A scope that already exists is refused with the code `CONFLICT`.
-- An owned kind created with no `owner` has no owner until a [`SystemAccess.transferOwnership`](#systemaccesstransferownership) gives it one.
+- An owned scope has exactly one owner from creation.
 - One mutation, one `scope.created` entry.
 
 **See also:** [The system path](../system-changes.md#why-it-exists).
@@ -300,7 +302,7 @@ Lift a suspension.
 transferOwnership<K extends KindOf<Pol>>(ctx: MutationCtx | ActionCtx, scope: ScopeRef<K>, to: string, opts?: SystemOptions): Promise<null>;
 ```
 
-Move the owner flag to member `to`. It also recovers a scope with no owner.
+Move the owner flag to member `to`. It also recovers a scope left with no owner by an earlier version, which let the system path create one.
 
 **Parameters:**
 

@@ -301,8 +301,8 @@ export const resume = mutation({
 
 /**
  * Move the owner flag to an unsuspended member. Both keep their roles. A scope
- * with no owner (created without one, or recovered by the system) takes the
- * flag with no `from`.
+ * with no owner (a legacy scope created without one) takes the flag, and the
+ * entry records `from: null`.
  */
 export const transferOwnership = mutation({
   args: {
