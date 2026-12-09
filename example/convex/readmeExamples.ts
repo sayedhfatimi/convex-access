@@ -637,12 +637,15 @@ export const visibleProjects = query({
   },
 });
 
-/** Patch through the guarded `db`: the `modify` rule decides. */
-export const moveProject = mutation({
-  args: { projectId: v.id("projects"), orgId: v.string() },
-  handler: async (ctx, { projectId, orgId }) => {
+/**
+ * Rename through the guarded `db`: the `modify` rule decides, on the stored
+ * row. Only the name comes from args, never `orgId` or `ownerId`.
+ */
+export const renameWithRules = mutation({
+  args: { projectId: v.id("projects"), name: v.string() },
+  handler: async (ctx, { projectId, name }) => {
     const { db } = await withAccessRules(ctx, access, projectRules);
-    await db.patch(projectId, { orgId });
+    await db.patch(projectId, { name });
     return null;
   },
 });
@@ -713,20 +716,14 @@ export const accessByUser = defineAccess(components.access, {
   resolveSubject,
 });
 
-/** Runs `adapter` only for tokens from `issuer`. */
-function onlyFrom(issuer: string, adapter: Adapter): Adapter {
-  return async (ctx) => {
-    const caller = await adapter(ctx);
-    return caller?.issuer === issuer ? caller : null;
-  };
-}
-
 /** During a move from Clerk to WorkOS, each token is read by its own adapter. */
 export const accessDuringMove = defineAccess(components.access, {
   ...policy,
   adapter: combine(
-    onlyFrom("https://clerk.example.com", clerk()),
-    onlyFrom("https://api.workos.com/user_management/client_123", workos()),
+    clerk({ issuers: ["https://clerk.example.com"] }),
+    workos({
+      issuers: ["https://api.workos.com/user_management/client_123"],
+    }),
   ),
   resolveSubject,
 });

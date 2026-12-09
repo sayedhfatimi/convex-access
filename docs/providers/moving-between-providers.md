@@ -36,23 +36,17 @@ Use your own user id when every grant and invitation is made inside the same dep
 
 ## During the move
 
-While both providers issue tokens, list both issuers in each kind's `issuers`, and read each token with its own adapter. The built-in adapters don't filter by issuer, so wrap each:
+While both providers issue tokens, list both issuers in each kind's `issuers`, and read each token with its own adapter. Give each adapter the `issuers` it answers for, and `combine` them: an adapter returns `null` for any other issuer, so the next one is tried.
 
 ```ts
-/** Runs `adapter` only for tokens from `issuer`. */
-function onlyFrom(issuer: string, adapter: Adapter): Adapter {
-  return async (ctx) => {
-    const caller = await adapter(ctx);
-    return caller?.issuer === issuer ? caller : null;
-  };
-}
-
 /** During a move from Clerk to WorkOS, each token is read by its own adapter. */
 export const accessDuringMove = defineAccess(components.access, {
   ...policy,
   adapter: combine(
-    onlyFrom("https://clerk.example.com", clerk()),
-    onlyFrom("https://api.workos.com/user_management/client_123", workos()),
+    clerk({ issuers: ["https://clerk.example.com"] }),
+    workos({
+      issuers: ["https://api.workos.com/user_management/client_123"],
+    }),
   ),
   resolveSubject,
 });

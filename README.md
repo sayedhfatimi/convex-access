@@ -40,8 +40,6 @@ Changes:
 - **An audit trail.** One entry for every change, in the same mutation, with retention and erasure.
 - **Record-level rules.** "Only the author edits this post", over convex-helpers' row-level security, deny by default.
 
-Status: 0.1.0, not yet released.
-
 ## Install
 
 ```sh

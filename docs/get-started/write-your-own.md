@@ -43,4 +43,4 @@ export const accessOnOidc = defineAccess(components.access, {
 
 ## Several providers
 
-`combine(a, b, ...)` tries adapters in order and returns the first caller. The built-in adapters don't filter by issuer: each returns a caller for any signed-in token. To use two at once, wrap each so it only answers for its own issuer; see [Moving between providers](../providers/moving-between-providers.md).
+`combine(a, b, ...)` tries adapters in order and returns the first caller. Without the `issuers` option, a built-in adapter returns a caller for any signed-in token, so the first would always answer. Pass each adapter its `issuers` (`clerk({ issuers: [...] })`) so it answers only for its own; see [Moving between providers](../providers/moving-between-providers.md#during-the-move). Give your own adapter the same rule if you combine it.

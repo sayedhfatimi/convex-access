@@ -5,7 +5,9 @@ Turn the request's sign-in into a caller. Each adapter has its own entry point: 
 ## `clerk`
 
 ```ts
-export function clerk(opts: { tokenLifetimeMs?: number } = {}): Adapter {
+export function clerk(
+  opts: { tokenLifetimeMs?: number; issuers?: readonly string[] } = {},
+): Adapter {
 ```
 
 The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ctx` to build; the adapter it returns reads `ctx.auth`.
@@ -14,6 +16,7 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 
 - `opts` (object), default `{}`:
   - `tokenLifetimeMs` (`number`), default `60_000`. Your JWT template's token lifetime. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open).
+  - `issuers` (`readonly string[]`), optional. When set, the adapter returns `null` for a token whose issuer (trailing slash ignored) is not listed. An empty list accepts none. Use it to [`combine`](#combine) adapters.
 
 **Returns:** an [`Adapter`](#adapter). Its caller has:
 
@@ -32,10 +35,15 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 ## `workos`
 
 ```ts
-export function workos(): Adapter {
+export function workos(opts: { issuers?: readonly string[] } = {}): Adapter {
 ```
 
 The adapter for WorkOS AuthKit, from `@sayedhfatimi/convex-access/workos`.
+
+**Parameters:**
+
+- `opts` (object), default `{}`:
+  - `issuers` (`readonly string[]`), optional. As for [`clerk`](#clerk).
 
 **Returns:** an [`Adapter`](#adapter). Its caller has `subject`, `issuer` (trailing slash stripped), `sessionId` from `sid`, `email` and `emailVerified` as for [`clerk`](#clerk), and `verifiedAt` from `auth_time` (seconds, turned into milliseconds) when it is a number.
 
@@ -50,7 +58,7 @@ The adapter for WorkOS AuthKit, from `@sayedhfatimi/convex-access/workos`.
 
 ```ts
 export function convexAuth(
-  opts: { component?: ConvexAuthComponent } = {},
+  opts: { component?: ConvexAuthComponent; issuers?: readonly string[] } = {},
 ): Adapter {
 ```
 
@@ -60,6 +68,7 @@ The adapter for Convex Auth 2.x, from `@sayedhfatimi/convex-access/convex-auth`.
 
 - `opts` (object), default `{}`:
   - `component` ([`ConvexAuthComponent`](#convexauthcomponent)), optional. The Convex Auth component. Defaults to `components.auth`.
+  - `issuers` (`readonly string[]`), optional. As for [`clerk`](#clerk). An unlisted issuer returns `null` before the component is called.
 
 **Returns:** an [`Adapter`](#adapter). The token's subject is a session id; the adapter calls the component's `getSession` and uses its `userId` as the caller's subject. The caller has `issuer`, `sessionId` (the session id), and `email` and `emailVerified` when the token carries them. It never has `verifiedAt`.
 
@@ -108,7 +117,7 @@ Try adapters in order and return the first caller found, or `null`. It needs no 
 
 **Behaviour:**
 
-- The built-in adapters don't filter by issuer: each returns a caller for any signed-in token. Wrap each in a check of `caller.issuer` before combining them; see [Moving between providers](../providers/moving-between-providers.md#during-the-move).
+- Without the `issuers` option, a built-in adapter returns a caller for any signed-in token, so it would always win. Give each combined adapter its `issuers`; see [Moving between providers](../providers/moving-between-providers.md#during-the-move).
 
 ## `Adapter`
 
