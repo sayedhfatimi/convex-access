@@ -7,7 +7,7 @@ import { vActor } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import type { QueryCtx } from "./_generated/server.js";
 import { mutation, query } from "./_generated/server.js";
-import { writeAudit } from "./lib/audit.js";
+import { withAppMetadata, writeAudit } from "./lib/audit.js";
 import { BATCH, phase, runPhases } from "./lib/batch.js";
 import { closeGrant } from "./lib/grants.js";
 
@@ -146,9 +146,14 @@ const swapActor = (actor: Actor, from: string, to: string): Actor =>
  * `subject.redacted` entry (pseudonym as subject, `{ more }` in metadata).
  */
 export const redactSubject = mutation({
-  args: { subject: v.string(), actor: vActor },
+  args: {
+    subject: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
+  },
   returns: v.object({ more: v.boolean() }),
-  handler: async (ctx, { subject, actor }) => {
+  handler: async (ctx, { subject, actor, reason, metadata }) => {
     const owned = await ctx.db
       .query("memberships")
       .withIndex("by_subject", (q) => q.eq("subject", subject))
@@ -176,7 +181,7 @@ export const redactSubject = mutation({
             .withIndex("by_subject", (q) => q.eq("subject", subject))
             .take(n),
         async (grant) => {
-          await closeGrant(ctx, grant, closer, "redacted");
+          await closeGrant(ctx, grant, closer, "redacted", reason);
           await ctx.db.delete(grant._id);
         },
       ),
@@ -315,7 +320,8 @@ export const redactSubject = mutation({
         kind: "*",
         scopeId: "*",
         subject: pseudonym,
-        metadata: { more },
+        reason,
+        metadata: withAppMetadata({ more }, metadata),
       });
     }
     return { more };

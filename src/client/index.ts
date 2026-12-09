@@ -12,6 +12,12 @@ import type {
 import { validatePolicy } from "../policy/validate";
 import type { AccessErrorCode, Caller, ScopeRef } from "../shared/types";
 import {
+  type AdminMethods,
+  adminMethods,
+  type ChangeCtx,
+  type RunMutationCtx,
+} from "./admin";
+import {
   type CallerCtx,
   checkedCaller,
   makeVerifiedCaller,
@@ -29,6 +35,7 @@ import {
   scopeRef,
   standing,
 } from "./checks";
+import { type SystemAccess, systemMethods } from "./system";
 
 export { combine } from "../adapters/combine";
 export type { Adapter, AdapterCtx } from "../adapters/types";
@@ -59,12 +66,36 @@ export type {
   ScopeRef,
 } from "../shared/types";
 export type {
+  AcceptCheck,
+  AcceptResult,
+  AdminMethods,
+  AssignResult,
+  AuditEntry,
+  ChangeCtx,
+  ChangeOptions,
+  Grant,
+  GrantOptions,
+  Invitation,
+  InvitationBind,
+  InviteOptions,
+  Member,
+  MyScope,
+  RunMutationCtx,
+} from "./admin";
+export type {
   CallerCtx,
   ResolveCtx,
   ResolveSubject,
   RunQueryCtx,
 } from "./caller";
 export type { CheckResult, Permissions, Via } from "./checks";
+export type {
+  SystemAcceptCheck,
+  SystemAccess,
+  SystemCtx,
+  SystemInvitee,
+  SystemOptions,
+} from "./system";
 
 /** Every code an access error carries in `error.data.code`. */
 export const ACCESS_ERROR_CODES = [
@@ -103,8 +134,12 @@ export type SingletonKindOf<Pol extends Policy> = {
   [K in KindOf<Pol>]: Pol["scopes"][K] extends { singleton: true } ? K : never;
 }[KindOf<Pol>];
 
-/** Checks for one fixed caller; see `Access.withCaller`. */
-export type CallerChecks<Pol extends Policy> = {
+/** Checks and changes for one fixed caller; see `Access.withCaller`. */
+export type CallerChecks<Pol extends Policy> = AdminMethods<
+  Pol,
+  RunQueryCtx,
+  ChangeCtx
+> & {
   require<K extends KindOf<Pol>>(
     ctx: RunQueryCtx,
     scope: ScopeRef<K>,
@@ -123,10 +158,16 @@ export type CallerChecks<Pol extends Policy> = {
   ): Promise<Permissions | null>;
 };
 
+/** The change and list methods every `Access` carries (from `./admin`). */
+export interface Access<Pol extends Policy>
+  extends AdminMethods<Pol, CallerCtx, CallerCtx & RunMutationCtx> {}
+
 /**
- * The app-side client. Build one with `defineAccess`. Every check derives
- * the caller from `ctx` through the adapter; none takes a subject.
+ * The app-side client. Build one with `defineAccess`. Every check and
+ * change derives the caller from `ctx` through the adapter; none takes a
+ * subject. The only path with no caller is `asSystem`.
  */
+// biome-ignore lint/suspicious/noUnsafeDeclarationMerging: the constructor assigns every member of the merged AdminMethods interface (Object.assign).
 export class Access<Pol extends Policy> {
   /** The validated policy (issuers normalised). */
   readonly policy: Pol;
@@ -149,6 +190,13 @@ export class Access<Pol extends Policy> {
     this.compiled = compile(this.policy);
     this.adapter = adapter;
     this.resolveSubject = resolveSubject;
+    Object.assign(
+      this,
+      adminMethods<Pol, CallerCtx>(
+        { component, compiled: this.compiled },
+        (ctx) => this.resolve(ctx),
+      ),
+    );
   }
 
   /**
@@ -244,6 +292,10 @@ export class Access<Pol extends Policy> {
     const who = checkedCaller(caller);
     const { component, compiled } = this;
     return {
+      ...adminMethods<Pol, RunQueryCtx>(
+        { component, compiled },
+        async () => who,
+      ),
       require: async (ctx, scope, check, opts) =>
         await requireCheck(ctx, component, compiled, who, scope, check, opts),
       can: async (ctx, scope, check, opts) =>
@@ -251,6 +303,30 @@ export class Access<Pol extends Policy> {
       permissions: async (ctx, scope) =>
         await standing(ctx, component, compiled, who, scope),
     };
+  }
+
+  /**
+   * Changes with no caller, for internal functions, webhooks and HTTP
+   * actions [D10]. Each is audited with actor `{ type: "system", name }`
+   * and `reason`.
+   *
+   * **Server code only.** Nothing stops a public function from calling it,
+   * so every method first refuses (`FORBIDDEN`) when `ctx.auth` holds an
+   * identity (a public function called by a signed-in user), unless
+   * `{ allowSignedIn: true }` is given. An HTTP action without a token
+   * counts as no identity.
+   */
+  asSystem(
+    name: string,
+    reason: string,
+    opts?: { allowSignedIn?: boolean },
+  ): SystemAccess<Pol> {
+    return systemMethods<Pol>(
+      { component: this.component, compiled: this.compiled },
+      name,
+      reason,
+      opts,
+    );
   }
 
   protected async resolve(ctx: CallerCtx): Promise<Caller | null> {

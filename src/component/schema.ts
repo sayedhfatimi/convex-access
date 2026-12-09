@@ -25,7 +25,8 @@ export default defineSchema({
     .index("by_scope_subject", ["kind", "scopeId", "subject"])
     .index("by_scope", ["kind", "scopeId"])
     .index("by_scope_owner", ["kind", "scopeId", "isOwner"])
-    .index("by_subject", ["subject"]),
+    .index("by_subject", ["subject"])
+    .index("by_subject_kind", ["subject", "kind"]),
 
   grants: defineTable({
     kind: v.string(),

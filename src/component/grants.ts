@@ -64,6 +64,7 @@ export const open = mutation({
     visibility: vGrantVisibility,
     expiresAt: v.number(),
     actor: vActor,
+    metadata: v.optional(v.any()),
   },
   returns: v.id("grants"),
   handler: async (ctx, args) => await openGrant(ctx, args),
@@ -74,12 +75,13 @@ export const close = mutation({
     grantId: v.id("grants"),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.null(),
-  handler: async (ctx, { grantId, actor, reason }) => {
+  handler: async (ctx, { grantId, actor, reason, metadata }) => {
     const grant = await ctx.db.get(grantId);
     if (!grant) throw accessError("NOT_FOUND", "Grant does not exist");
-    await closeGrant(ctx, grant, actor, "revoked", reason);
+    await closeGrant(ctx, grant, actor, "revoked", reason, metadata);
     return null;
   },
 });

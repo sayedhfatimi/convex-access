@@ -447,4 +447,26 @@ describe("invitations", () => {
     ).toBe("CONFLICT");
     expect(await auditOf(t, "invitation.created")).toHaveLength(1);
   });
+
+  test("revoke with a scope refuses another scope's invitation as NOT_FOUND", async () => {
+    const t = await setup();
+    const id = await t.mutation(api.invitations.create, createArgs());
+    expect(
+      await code(
+        t.mutation(api.invitations.revoke, {
+          invitationId: id,
+          actor: user("alice"),
+          scope: { kind: "org", scopeId: "other" },
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+    await t.mutation(api.invitations.revoke, {
+      invitationId: id,
+      actor: user("alice"),
+      scope: org,
+      reason: "sent to the wrong person",
+    });
+    const [entry] = await auditOf(t, "invitation.revoked");
+    expect(entry).toMatchObject({ reason: "sent to the wrong person" });
+  });
 });

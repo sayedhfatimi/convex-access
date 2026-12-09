@@ -493,6 +493,75 @@ describe("queries", () => {
     expect(orgs.map((m) => m.scopeId).sort()).toEqual(["acme", "other"]);
   });
 
+  test("ofSubject with a kind finds that kind past 200 memberships of others", async () => {
+    const t = make();
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let i = 0; i < 201; i++) {
+        await ctx.db.insert("memberships", {
+          kind: "app",
+          scopeId: `a${i}`,
+          subject: "zoe",
+          role: "member",
+          isOwner: false,
+          grantedBy: sys,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      await ctx.db.insert("memberships", {
+        kind: "team",
+        scopeId: "t1",
+        subject: "zoe",
+        role: "lead",
+        isOwner: false,
+        grantedBy: sys,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    const teams = await t.query(api.members.ofSubject, {
+      subject: "zoe",
+      kind: "team",
+    });
+    expect(teams).toEqual([
+      {
+        kind: "team",
+        scopeId: "t1",
+        role: "lead",
+        isOwner: false,
+        suspended: false,
+      },
+    ]);
+  });
+
+  test("app metadata is stored under metadata.app beside the component's own", async () => {
+    const t = await setup();
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "viewer",
+      actor: sys,
+      metadata: { ticket: 1 },
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "admin",
+      actor: sys,
+      reason: "promotion",
+      metadata: { from: "spoofed" },
+    });
+    const audit = await auditOf(t);
+    expect(audit.find((e) => e.action === "member.assigned")).toMatchObject({
+      metadata: { app: { ticket: 1 } },
+    });
+    expect(audit.find((e) => e.action === "member.roleChanged")).toMatchObject({
+      reason: "promotion",
+      metadata: { from: "viewer", app: { from: "spoofed" } },
+    });
+  });
+
   test("list paginates members of one scope", async () => {
     const t = await setup();
     for (const s of ["b", "c"]) {

@@ -1,0 +1,1011 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { clerk } from "../../src/adapters/clerk.js";
+import { defineAccess } from "../../src/client/index.js";
+import { sha256Hex } from "../../src/shared/token.js";
+import { register } from "../../src/test.js";
+import { api, components, internal } from "./_generated/api.js";
+import schema from "./schema.js";
+
+const SYSTEM = { type: "system", name: "test" } as const;
+const STAFF = "https://staff";
+const CUSTOMER = "https://customer";
+const HOUR = 3_600_000;
+const page = { numItems: 100, cursor: null };
+
+function setup() {
+  const t = convexTest(schema, import.meta.glob("./**/*.*s"));
+  const component = register(t);
+  const seed = {
+    scope: (
+      kind: string,
+      scopeId: string,
+      owner?: { subject: string; role: string },
+    ) =>
+      t.mutation(component.scopes.create, {
+        kind,
+        scopeId,
+        owner,
+        actor: SYSTEM,
+      }),
+    member: (kind: string, scopeId: string, subject: string, role: string) =>
+      t.mutation(component.members.assign, {
+        kind,
+        scopeId,
+        subject,
+        role,
+        actor: SYSTEM,
+      }),
+  };
+  const member = (kind: string, scopeId: string, subject: string) =>
+    t.query(component.members.get, { kind, scopeId, subject });
+  const audit = async (kind: string, scopeId: string) =>
+    (
+      await t.query(component.audit.list, {
+        kind,
+        scopeId,
+        view: "admin",
+        paginationOpts: page,
+      })
+    ).page as {
+      action: string;
+      actor: Record<string, unknown>;
+      subject?: string;
+      reason?: string;
+      metadata?: Record<string, unknown>;
+    }[];
+  const customer = (subject: string, extra: Record<string, unknown> = {}) =>
+    t.withIdentity({ issuer: CUSTOMER, subject, ...extra });
+  const staff = (subject: string, extra: Record<string, unknown> = {}) =>
+    t.withIdentity({ issuer: STAFF, subject, ...extra });
+  return { t, component, seed, member, audit, customer, staff };
+}
+
+/** The error code a rejected call carries, or undefined when it resolved. */
+async function codeOf(promise: Promise<unknown>) {
+  return await promise.then(
+    () => undefined,
+    (e: { data?: { code?: string } }) => e.data?.code ?? String(e),
+  );
+}
+
+describe("actor-checked changes", () => {
+  test("admin assigns at or below own rank, not above", async () => {
+    const { seed, member, customer, audit } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "mia", "manager");
+    await seed.member("org", "acme", "adam", "admin");
+    const mia = customer("mia");
+    const orgId = "acme";
+
+    // manager is rank 3: quant (2) and manager (3) are within the inclusive ceiling.
+    expect(
+      await mia.mutation(api.orgs.assign, {
+        orgId,
+        subject: "quinn",
+        role: "quant",
+      }),
+    ).toBe("assigned");
+    expect(
+      await mia.mutation(api.orgs.assign, {
+        orgId,
+        subject: "max",
+        role: "manager",
+        metadata: { ticket: "T-1" },
+      }),
+    ).toBe("assigned");
+    // admin (4) is above.
+    expect(
+      await codeOf(
+        mia.mutation(api.orgs.assign, {
+          orgId,
+          subject: "zed",
+          role: "admin",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    // Nor may she lower someone who ranks above her.
+    expect(
+      await codeOf(
+        mia.mutation(api.orgs.assign, {
+          orgId,
+          subject: "adam",
+          role: "viewer",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(await member("org", "acme", "adam")).toMatchObject({
+      role: "admin",
+    });
+    // Nor touch the owner, whatever the owner's role.
+    expect(
+      await codeOf(
+        customer("adam").mutation(api.orgs.assign, {
+          orgId,
+          subject: "alice",
+          role: "viewer",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    // A viewer holds no members.manage at all.
+    expect(
+      await codeOf(
+        customer("quinn").mutation(api.orgs.assign, {
+          orgId,
+          subject: "vic",
+          role: "viewer",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const assigned = (await audit("org", "acme")).find(
+      (e) => e.action === "member.assigned" && e.subject === "max",
+    );
+    expect(assigned?.actor).toEqual({
+      type: "user",
+      subject: "mia",
+      issuer: CUSTOMER,
+      role: "manager",
+    });
+    expect(assigned?.metadata).toEqual({ app: { ticket: "T-1" } });
+  });
+
+  test("strict ceiling refuses an equal rank", async () => {
+    const { customer, member } = setup();
+    const tess = customer("tess");
+    // A non-owned kind: the creator becomes a member with the given role.
+    await tess.mutation(api.orgs.createTeam, { teamId: "t1" });
+    expect(await member("team", "t1", "tess")).toMatchObject({
+      role: "lead",
+      isOwner: false,
+    });
+    expect(
+      await tess.mutation(api.orgs.assignInTeam, {
+        teamId: "t1",
+        subject: "ed",
+        role: "editor",
+      }),
+    ).toBe("assigned");
+    expect(
+      await codeOf(
+        tess.mutation(api.orgs.assignInTeam, {
+          teamId: "t1",
+          subject: "lee",
+          role: "lead",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("nobody changes their own role or revokes themselves; leave works", async () => {
+    const { seed, member, customer, audit } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "adam", "admin");
+    const adam = customer("adam");
+    const orgId = "acme";
+
+    for (const call of [
+      adam.mutation(api.orgs.assign, {
+        orgId,
+        subject: "adam",
+        role: "viewer",
+      }),
+      adam.mutation(api.orgs.revoke, { orgId, subject: "adam" }),
+      adam.mutation(api.orgs.suspend, { orgId, subject: "adam" }),
+      adam.mutation(api.orgs.resume, { orgId, subject: "adam" }),
+      adam.mutation(api.orgs.openGrant, {
+        orgId,
+        subject: "adam",
+        role: "admin",
+        kind: "breakglass",
+        reason: "self",
+        durationMs: HOUR,
+      }),
+    ]) {
+      expect(await codeOf(call)).toBe("FORBIDDEN");
+    }
+    // The owner can't change her own role either.
+    expect(
+      await codeOf(
+        customer("alice").mutation(api.orgs.assign, {
+          orgId,
+          subject: "alice",
+          role: "viewer",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    await adam.mutation(api.orgs.leave, { orgId });
+    expect(await member("org", "acme", "adam")).toBeNull();
+    const left = (await audit("org", "acme")).find(
+      (e) => e.action === "member.left",
+    );
+    expect(left?.actor).toEqual({
+      type: "user",
+      subject: "adam",
+      issuer: CUSTOMER,
+      role: "admin",
+    });
+    // The owner can't leave.
+    expect(
+      await codeOf(customer("alice").mutation(api.orgs.leave, { orgId })),
+    ).toBe("CONFLICT");
+  });
+
+  test("a staff sign-in can't leave a customer membership of the same subject", async () => {
+    const { seed, member, staff } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "bob", "viewer");
+    expect(
+      await codeOf(staff("bob").mutation(api.orgs.leave, { orgId: "acme" })),
+    ).toBe("FORBIDDEN");
+    expect(await member("org", "acme", "bob")).not.toBeNull();
+  });
+
+  test("revoke, suspend and resume follow the ceiling", async () => {
+    const { seed, member, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "mia", "manager");
+    await seed.member("org", "acme", "adam", "admin");
+    await seed.member("org", "acme", "vic", "viewer");
+    const mia = customer("mia");
+    const orgId = "acme";
+
+    await mia.mutation(api.orgs.suspend, { orgId, subject: "vic" });
+    expect(await member("org", "acme", "vic")).toMatchObject({
+      suspended: true,
+    });
+    await mia.mutation(api.orgs.resume, { orgId, subject: "vic" });
+    expect(await member("org", "acme", "vic")).toMatchObject({
+      suspended: false,
+    });
+    for (const fn of [api.orgs.revoke, api.orgs.suspend]) {
+      expect(await codeOf(mia.mutation(fn, { orgId, subject: "adam" }))).toBe(
+        "FORBIDDEN",
+      );
+      expect(
+        await codeOf(
+          customer("adam").mutation(fn, { orgId, subject: "alice" }),
+        ),
+      ).toBe("FORBIDDEN");
+    }
+    expect(
+      await codeOf(mia.mutation(api.orgs.revoke, { orgId, subject: "nobody" })),
+    ).toBe("NOT_FOUND");
+    await mia.mutation(api.orgs.revoke, {
+      orgId,
+      subject: "vic",
+      reason: "left the company",
+    });
+    expect(await member("org", "acme", "vic")).toBeNull();
+  });
+
+  test("reach can manage members but cannot transfer ownership", async () => {
+    const { seed, member, staff, audit } = setup();
+    await seed.scope("platform", "default");
+    await seed.member("platform", "default", "sam", "ops");
+    await seed.scope("org", "acme", { subject: "alice", role: "viewer" });
+    await seed.member("org", "acme", "bob", "viewer");
+    const sam = staff("sam");
+    const orgId = "acme";
+
+    await sam.mutation(api.orgs.assign, {
+      orgId,
+      subject: "carol",
+      role: "viewer",
+    });
+    // Reach ranks above every role, so it can give admin...
+    await sam.mutation(api.orgs.assign, {
+      orgId,
+      subject: "bob",
+      role: "admin",
+    });
+    expect(await member("org", "acme", "bob")).toMatchObject({
+      role: "admin",
+    });
+    // ...but never touch the owner or move the owner flag.
+    expect(
+      await codeOf(
+        sam.mutation(api.orgs.assign, {
+          orgId,
+          subject: "alice",
+          role: "admin",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await codeOf(sam.mutation(api.orgs.transfer, { orgId, to: "bob" })),
+    ).toBe("FORBIDDEN");
+    expect(await member("org", "acme", "alice")).toMatchObject({
+      isOwner: true,
+    });
+
+    const entry = (await audit("org", "acme")).find(
+      (e) => e.action === "member.assigned" && e.subject === "carol",
+    );
+    expect(entry?.actor).toEqual({
+      type: "reach",
+      subject: "sam",
+      issuer: STAFF,
+      platformRole: "ops",
+    });
+    // A staff role without reach gets nothing.
+    await seed.member("platform", "default", "sue", "support");
+    expect(
+      await codeOf(
+        staff("sue").mutation(api.orgs.assign, {
+          orgId,
+          subject: "dan",
+          role: "viewer",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("the owner transfers ownership; nobody else can", async () => {
+    const { seed, member, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "adam", "admin");
+    expect(
+      await codeOf(
+        customer("adam").mutation(api.orgs.transfer, {
+          orgId: "acme",
+          to: "adam",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    // freshWithin: the sample asks for a sign-in verified in the last 10 minutes.
+    expect(
+      await codeOf(
+        customer("alice").mutation(api.orgs.transfer, {
+          orgId: "acme",
+          to: "adam",
+        }),
+      ),
+    ).toBe("REVERIFY");
+    const fresh = customer("alice", { fva: [0, -1] });
+    await fresh.mutation(api.orgs.transfer, { orgId: "acme", to: "adam" });
+    expect(await member("org", "acme", "adam")).toMatchObject({
+      isOwner: true,
+    });
+    expect(await member("org", "acme", "alice")).toMatchObject({
+      isOwner: false,
+      role: "admin",
+    });
+  });
+
+  test("createScope makes the caller the owner, issuer-locked; singletons are system-only", async () => {
+    const { member, customer, staff } = setup();
+    await customer("alice").mutation(api.orgs.create, { orgId: "acme" });
+    expect(await member("org", "acme", "alice")).toMatchObject({
+      role: "admin",
+      isOwner: true,
+    });
+    expect(
+      await codeOf(
+        customer("bob").mutation(api.orgs.create, { orgId: "acme" }),
+      ),
+    ).toBe("CONFLICT");
+    expect(
+      await codeOf(staff("sam").mutation(api.orgs.create, { orgId: "beta" })),
+    ).toBe("FORBIDDEN");
+    expect(
+      await codeOf(setup().t.mutation(api.orgs.create, { orgId: "gamma" })),
+    ).toBe("UNAUTHENTICATED");
+    expect(
+      await codeOf(
+        staff("sam").mutation(internal.staff.createPlatformAsUser, {}),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("a machine caller changes members through withCaller", async () => {
+    const { seed, member, t, audit } = setup();
+    await seed.scope("feed", "f1");
+    await seed.member("feed", "f1", "key-1", "writer");
+    await t.mutation(internal.orgs.feedAssignByKey, {
+      keySubject: "key-1",
+      feedId: "f1",
+      subject: "key-2",
+      role: "reader",
+    });
+    expect(await member("feed", "f1", "key-2")).toMatchObject({
+      role: "reader",
+    });
+    const entry = (await audit("feed", "f1")).find(
+      (e) => e.subject === "key-2",
+    );
+    expect(entry?.actor).toEqual({
+      type: "user",
+      subject: "key-1",
+      issuer: "app:apikey",
+      role: "writer",
+    });
+    expect(
+      await codeOf(
+        t.mutation(internal.orgs.feedAssignByKey, {
+          keySubject: "key-2",
+          feedId: "f1",
+          subject: "key-3",
+          role: "reader",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+});
+
+describe("invitations through the client", () => {
+  test("invite returns the token once and stores only its hash", async () => {
+    const { t, component, seed, customer, audit } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const alice = customer("alice");
+    const { token, invitationId } = await alice.mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "Bob@Example.com",
+      role: "viewer",
+    });
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(typeof invitationId).toBe("string");
+
+    // Stored by hash: the raw token finds nothing, its SHA-256 hex does.
+    expect(
+      await t.query(component.invitations.peek, { tokenHash: token }),
+    ).toBeNull();
+    const view = await t.query(component.invitations.peek, {
+      tokenHash: await sha256Hex(token),
+    });
+    expect(view).toMatchObject({
+      invitationId,
+      bind: "email",
+      target: "bob@example.com",
+      role: "viewer",
+      state: "pending",
+    });
+    // The default expiry is seven days.
+    expect(view?.expiresAt).toBeGreaterThan(
+      Date.now() + 7 * 24 * HOUR - 60_000,
+    );
+    expect(view?.expiresAt).toBeLessThanOrEqual(Date.now() + 7 * 24 * HOUR);
+
+    const listed = await alice.query(api.orgs.invitations, { orgId: "acme" });
+    expect(listed).toHaveLength(1);
+    expect(JSON.stringify(listed)).not.toContain(token);
+    expect(JSON.stringify(await audit("org", "acme"))).not.toContain(token);
+    expect(
+      await customer("bob").query(api.orgs.peekInvitation, { token }),
+    ).toMatchObject({ kind: "org", scopeId: "acme", role: "viewer" });
+
+    // A target without "@" needs an explicit bind.
+    expect(
+      await codeOf(
+        alice.mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "bob",
+          role: "viewer",
+        }),
+      ),
+    ).toBe("INVALID");
+    // The inviter's ceiling applies to the invited role.
+    await seed.member("org", "acme", "mia", "manager");
+    expect(
+      await codeOf(
+        customer("mia").mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "x@example.com",
+          role: "admin",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("accept through the client binds to the caller's verified email", async () => {
+    const { seed, member, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const alice = customer("alice");
+    const invite = async () =>
+      (
+        await alice.mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "bob@example.com",
+          role: "viewer",
+        })
+      ).token;
+
+    const token = await invite();
+    // Wrong email, unverified email, no email: all refused.
+    expect(
+      await codeOf(
+        customer("eve", {
+          email: "eve@example.com",
+          emailVerified: true,
+        }).mutation(api.orgs.acceptInvitation, { token }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await codeOf(
+        customer("bob", { email: "bob@example.com" }).mutation(
+          api.orgs.acceptInvitation,
+          { token },
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await codeOf(
+        customer("bob", {
+          email: "bob@example.com",
+          emailVerified: false,
+        }).mutation(api.orgs.acceptInvitation, { token }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const bob = customer("bob", {
+      email: "Bob@Example.com",
+      emailVerified: true,
+    });
+    expect(await bob.mutation(api.orgs.acceptInvitation, { token })).toEqual({
+      kind: "org",
+      scopeId: "acme",
+      outcome: "membership",
+      role: "viewer",
+    });
+    expect(await member("org", "acme", "bob")).toMatchObject({
+      role: "viewer",
+    });
+    expect(
+      await codeOf(bob.mutation(api.orgs.acceptInvitation, { token })),
+    ).toBe("CONFLICT");
+  });
+
+  test("an invitation for a staff sign-in is refused to a membership outcome", async () => {
+    const { seed, member, customer, staff } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const { token } = await customer("alice").mutation(api.orgs.invite, {
+      orgId: "acme",
+      target: "bob@example.com",
+      role: "viewer",
+    });
+    expect(
+      await codeOf(
+        staff("bob", {
+          email: "bob@example.com",
+          emailVerified: true,
+        }).mutation(api.orgs.acceptInvitation, { token }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(await member("org", "acme", "bob")).toBeNull();
+  });
+
+  test("a hook-bound invitation needs the app's acceptCheck", async () => {
+    const { seed, member, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const alice = customer("alice");
+    const make = async (target: string) =>
+      (
+        await alice.mutation(api.orgs.invite, {
+          orgId: "acme",
+          target,
+          role: "viewer",
+          bind: "hook",
+        })
+      ).token;
+    const token = await make("domain:example.com");
+    // The sample's acceptCheck admits callers whose email ends in the target domain.
+    expect(
+      await codeOf(
+        customer("eve", {
+          email: "eve@other.org",
+          emailVerified: true,
+        }).mutation(api.orgs.acceptByDomain, { token }),
+      ),
+    ).toBe("FORBIDDEN");
+    await customer("bob", {
+      email: "bob@example.com",
+      emailVerified: true,
+    }).mutation(api.orgs.acceptByDomain, { token });
+    expect(await member("org", "acme", "bob")).not.toBeNull();
+    // Without a hook, a hook-bound invitation is refused.
+    const other = await make("domain:example.com");
+    expect(
+      await codeOf(
+        customer("carl").mutation(api.orgs.acceptInvitation, { token: other }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("a bearer invitation upgrades a lower role and keeps a higher one", async () => {
+    const { seed, member, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "vic", "viewer");
+    await seed.member("org", "acme", "adam", "admin");
+    const alice = customer("alice");
+    const bearer = async () =>
+      (
+        await alice.mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "link",
+          role: "manager",
+          bind: "bearer",
+        })
+      ).token;
+    await customer("vic").mutation(api.orgs.acceptInvitation, {
+      token: await bearer(),
+    });
+    expect(await member("org", "acme", "vic")).toMatchObject({
+      role: "manager",
+    });
+    await customer("adam").mutation(api.orgs.acceptInvitation, {
+      token: await bearer(),
+    });
+    expect(await member("org", "acme", "adam")).toMatchObject({
+      role: "admin",
+    });
+  });
+
+  test("revokeInvitation is limited to the scope's own invitations", async () => {
+    const { seed, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.scope("org", "beta", { subject: "bea", role: "admin" });
+    const { invitationId } = await customer("bea").mutation(api.orgs.invite, {
+      orgId: "beta",
+      target: "x@example.com",
+      role: "viewer",
+    });
+    expect(
+      await codeOf(
+        customer("alice").mutation(api.orgs.revokeInvitation, {
+          orgId: "acme",
+          invitationId,
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+    await customer("bea").mutation(api.orgs.revokeInvitation, {
+      orgId: "beta",
+      invitationId,
+    });
+    const [view] = await customer("bea").query(api.orgs.invitations, {
+      orgId: "beta",
+    });
+    expect(view.state).toBe("revoked");
+  });
+
+  test("invitation carrying a support grant: a staff-issuer caller accepts and gains a grant in the org", async () => {
+    const { seed, customer, staff, audit } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const alice = customer("alice");
+    const invite = async () =>
+      (
+        await alice.mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "sam@staff.example",
+          role: "viewer",
+          grant: { kind: "support", reason: "ticket 42", durationMs: HOUR },
+        })
+      ).token;
+
+    // A customer sign-in with the same email is refused: support grants accept staff only.
+    const token = await invite();
+    expect(
+      await codeOf(
+        customer("sam", {
+          email: "sam@staff.example",
+          emailVerified: true,
+        }).mutation(api.orgs.acceptInvitation, { token }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const sam = staff("sam", {
+      email: "sam@staff.example",
+      emailVerified: true,
+    });
+    const accepted = await sam.mutation(api.orgs.acceptInvitation, { token });
+    expect(accepted).toMatchObject({
+      kind: "org",
+      scopeId: "acme",
+      outcome: "grant",
+    });
+    const read = await sam.mutation(api.orgs.bots, { orgId: "acme" });
+    expect(read).toMatchObject({ via: "grant", role: "viewer" });
+    expect(accepted.outcome === "grant" ? accepted.grantId : undefined).toBe(
+      read.grantId,
+    );
+    // noteGrantSession recorded the session once.
+    await sam.mutation(api.orgs.bots, { orgId: "acme" });
+    const entries = (await audit("org", "acme")).filter(
+      (e) => e.action === "grant.sessionOpened",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0].metadata).toEqual({ sessionKey: "no-session" });
+
+    // Inviting with a grant needs the grants permission.
+    await seed.member("org", "acme", "mia", "manager");
+    expect(
+      await codeOf(
+        customer("mia").mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "sam@staff.example",
+          role: "viewer",
+          grant: { kind: "support", reason: "r", durationMs: HOUR },
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("grant duration above maxDurationMs is INVALID", async () => {
+    const { seed, customer } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const alice = customer("alice");
+    expect(
+      await codeOf(
+        alice.mutation(api.orgs.openGrant, {
+          orgId: "acme",
+          subject: "sam",
+          role: "viewer",
+          kind: "support",
+          reason: "ticket",
+          durationMs: 2 * 24 * HOUR,
+        }),
+      ),
+    ).toBe("INVALID");
+    expect(
+      await codeOf(
+        alice.mutation(api.orgs.invite, {
+          orgId: "acme",
+          target: "sam@staff.example",
+          role: "viewer",
+          grant: { kind: "breakglass", reason: "r", durationMs: 2 * HOUR },
+        }),
+      ),
+    ).toBe("INVALID");
+    // Within the limit it opens.
+    const grantId = await alice.mutation(api.orgs.openGrant, {
+      orgId: "acme",
+      subject: "sam",
+      role: "viewer",
+      kind: "support",
+      reason: "ticket",
+      durationMs: HOUR,
+    });
+    expect(typeof grantId).toBe("string");
+  });
+});
+
+describe("grants and lists", () => {
+  test("listGrants gives the owner the owner view", async () => {
+    const { seed, customer, t } = setup();
+    // Olga owns the org but her role holds no grants permission.
+    await seed.scope("org", "acme", { subject: "olga", role: "viewer" });
+    await seed.member("org", "acme", "adam", "admin");
+    await t.mutation(internal.staff.openBreakglass, {
+      orgId: "acme",
+      subject: "sam",
+      role: "admin",
+      durationMs: HOUR,
+    });
+    await customer("adam").mutation(api.orgs.openGrant, {
+      orgId: "acme",
+      subject: "sue",
+      role: "viewer",
+      kind: "support",
+      reason: "ticket 7",
+      durationMs: HOUR,
+    });
+
+    const owner = await customer("olga").query(api.orgs.grants, {
+      orgId: "acme",
+    });
+    expect(owner.map((g) => g.grantKind)).toEqual(["support"]);
+    const admin = await customer("adam").query(api.orgs.grants, {
+      orgId: "acme",
+    });
+    expect(admin.map((g) => g.grantKind).sort()).toEqual([
+      "breakglass",
+      "support",
+    ]);
+    expect(
+      await codeOf(customer("vic").query(api.orgs.grants, { orgId: "acme" })),
+    ).toBe("FORBIDDEN");
+
+    // The audit trail follows the same rule: the owner doesn't see the open breakglass.
+    const ownerAudit = await customer("olga").query(api.orgs.audit, {
+      orgId: "acme",
+      paginationOpts: page,
+    });
+    const actions = ownerAudit.page.map(
+      (e: { action: string; metadata?: { grantKind?: string } }) =>
+        `${e.action}:${e.metadata?.grantKind ?? ""}`,
+    );
+    expect(actions).toContain("grant.opened:support");
+    expect(actions).not.toContain("grant.opened:breakglass");
+    expect(
+      await codeOf(
+        customer("adam").query(api.orgs.audit, {
+          orgId: "acme",
+          paginationOpts: page,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("closeGrant: the grants permission or the grant's own subject", async () => {
+    const { seed, customer, staff, t, component } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    const open = (subject: string) =>
+      customer("alice").mutation(api.orgs.openGrant, {
+        orgId: "acme",
+        subject,
+        role: "viewer",
+        kind: "support",
+        reason: "ticket",
+        durationMs: HOUR,
+      });
+    const first = await open("sam");
+    const second = await open("sue");
+    // Sam closes his own grant (staff issuer, which the support kind accepts).
+    await staff("sam").mutation(api.orgs.closeGrant, {
+      orgId: "acme",
+      grantId: first,
+    });
+    expect(
+      await t.query(component.grants.get, { grantId: first }),
+    ).toMatchObject({ closeReason: "revoked" });
+    // A customer sign-in named "sue" is not the staff member the grant is for.
+    expect(
+      await codeOf(
+        customer("sue").mutation(api.orgs.closeGrant, {
+          orgId: "acme",
+          grantId: second,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    // Closing through another scope is NOT_FOUND.
+    await seed.scope("org", "beta", { subject: "bea", role: "admin" });
+    expect(
+      await codeOf(
+        customer("bea").mutation(api.orgs.closeGrant, {
+          orgId: "beta",
+          grantId: second,
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+    await customer("alice").mutation(api.orgs.closeGrant, {
+      orgId: "acme",
+      grantId: second,
+    });
+  });
+
+  test("listMembers needs the read permission; myScopes lists the caller's own", async () => {
+    const { seed, customer, staff } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.scope("org", "beta", { subject: "bea", role: "admin" });
+    await seed.member("org", "beta", "alice", "viewer");
+    await seed.scope("team", "t1");
+    await seed.member("team", "t1", "alice", "lead");
+    await seed.member("org", "acme", "quinn", "quant");
+
+    const members = await customer("alice").query(api.orgs.members, {
+      orgId: "acme",
+      paginationOpts: page,
+    });
+    expect(
+      members.page.map((m: { subject: string }) => m.subject).sort(),
+    ).toEqual(["alice", "quinn"]);
+    expect(
+      await codeOf(
+        customer("quinn").query(api.orgs.members, {
+          orgId: "acme",
+          paginationOpts: page,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const mine = await customer("alice").query(api.orgs.mine, {});
+    expect(mine.map((s) => s.scopeId).sort()).toEqual(["acme", "beta"]);
+    // A staff sign-in with the same subject holds none of them.
+    expect(await staff("alice").query(api.orgs.mine, {})).toEqual([]);
+  });
+});
+
+/**
+ * A policy where one sign-in can hold both a membership and reach (one
+ * issuer for both kinds), and the audit permission is owner-only.
+ */
+const ONE = "https://one";
+const shared = defineAccess(components.access, {
+  adapter: clerk(),
+  scopes: {
+    platform: {
+      issuers: [ONE],
+      singleton: true,
+      permissions: ["tickets.read"],
+      roles: {
+        ops: {
+          rank: 1,
+          can: ["tickets.read"],
+          reach: { shop: ["members.manage"] },
+        },
+      },
+    },
+    shop: {
+      issuers: [ONE],
+      permissions: ["members.manage", "audit.read", "grants.open"],
+      owner: { ownerCan: ["audit.read"] },
+      roles: {
+        admin: { rank: 4, can: ["members.manage", "grants.open"] },
+        manager: { rank: 3, can: ["members.manage"] },
+        viewer: { rank: 1, can: ["grants.open"] },
+      },
+    },
+  },
+  grants: { breakglass: { visibility: "afterClose", maxDurationMs: HOUR } },
+});
+
+describe("actor and view rules beyond the example policy", () => {
+  test("a member who also has reach acts as the member, with the member's ceiling", async () => {
+    const { t, seed, member, audit } = setup();
+    await seed.scope("platform", "default");
+    await seed.member("platform", "default", "uma", "ops");
+    await seed.scope("shop", "s1", { subject: "owen", role: "admin" });
+    await seed.member("shop", "s1", "uma", "manager");
+    const uma = t.withIdentity({ issuer: ONE, subject: "uma" });
+    const shop = shared.scope("shop", "s1");
+
+    // Reach alone would rank above admin; her own membership (manager, 3) decides.
+    expect(
+      await codeOf(uma.run((ctx) => shared.assign(ctx, shop, "x", "admin"))),
+    ).toBe("FORBIDDEN");
+    await uma.run((ctx) => shared.assign(ctx, shop, "y", "manager"));
+    const entry = (await audit("shop", "s1")).find((e) => e.subject === "y");
+    expect(entry?.actor).toEqual({
+      type: "user",
+      subject: "uma",
+      issuer: ONE,
+      role: "manager",
+    });
+
+    // Without the membership, reach acts, as a reach actor.
+    await seed.member("platform", "default", "pat", "ops");
+    const pat = t.withIdentity({ issuer: ONE, subject: "pat" });
+    await pat.run((ctx) => shared.assign(ctx, shop, "z", "admin"));
+    expect(await member("shop", "s1", "z")).toMatchObject({ role: "admin" });
+    const reached = (await audit("shop", "s1")).find((e) => e.subject === "z");
+    expect(reached?.actor).toEqual({
+      type: "reach",
+      subject: "pat",
+      issuer: ONE,
+      platformRole: "ops",
+    });
+  });
+
+  test("an owner holding the audit permission only through ownerCan gets the owner view", async () => {
+    const { t, component, seed } = setup();
+    await seed.scope("shop", "s1", { subject: "owen", role: "viewer" });
+    await seed.member("shop", "s1", "vi", "viewer");
+    await t.mutation(component.grants.open, {
+      kind: "shop",
+      scopeId: "s1",
+      subject: "sam",
+      role: "admin",
+      grantKind: "breakglass",
+      reason: "incident",
+      visibility: "afterClose",
+      expiresAt: Date.now() + HOUR,
+      actor: { type: "system", name: "test" },
+    });
+    const shop = shared.scope("shop", "s1");
+    const owen = t.withIdentity({ issuer: ONE, subject: "owen" });
+    const entries = await owen.run((ctx) => shared.listAudit(ctx, shop, page));
+    expect(entries.page.map((e) => e.action)).not.toContain("grant.opened");
+    // A member without the owner flag holds no audit.read at all.
+    expect(
+      await codeOf(
+        t
+          .withIdentity({ issuer: ONE, subject: "vi" })
+          .run((ctx) => shared.listAudit(ctx, shop, page)),
+      ),
+    ).toBe("FORBIDDEN");
+    // His viewer role holds grants.open, so for grants he gets the admin view.
+    const grants = await owen.run((ctx) => shared.listGrants(ctx, shop));
+    expect(grants.map((g) => g.grantKind)).toEqual(["breakglass"]);
+  });
+});

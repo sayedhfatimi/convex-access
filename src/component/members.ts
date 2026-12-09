@@ -5,7 +5,7 @@ import { vActor } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 import type { MutationCtx, QueryCtx } from "./_generated/server.js";
 import { mutation, query } from "./_generated/server.js";
-import { writeAudit } from "./lib/audit.js";
+import { withAppMetadata, writeAudit } from "./lib/audit.js";
 import { changeMemberRole, findMember, insertMember } from "./lib/members.js";
 import { requireScope } from "./lib/scope.js";
 
@@ -64,11 +64,12 @@ async function removeMember(
     subject: string;
     actor: Doc<"audit">["actor"];
     reason?: string;
+    metadata?: unknown;
   },
   action: "member.revoked" | "member.left",
   what: string,
 ) {
-  const { kind, scopeId, subject, actor, reason } = args;
+  const { kind, scopeId, subject, actor, reason, metadata } = args;
   const member = await requireMember(ctx, kind, scopeId, subject);
   refuseOwner(member, what);
   await ctx.db.delete(member._id);
@@ -80,6 +81,7 @@ async function removeMember(
     subject,
     role: member.role,
     reason,
+    metadata: withAppMetadata(undefined, metadata),
   });
   return null;
 }
@@ -120,19 +122,22 @@ export const ofSubject = query({
     }),
   ),
   handler: async (ctx, { subject, kind }) => {
+    // At most 200; with a kind, the bound applies within that kind.
     const rows = await ctx.db
       .query("memberships")
-      .withIndex("by_subject", (q) => q.eq("subject", subject))
+      .withIndex("by_subject_kind", (q) =>
+        kind === undefined
+          ? q.eq("subject", subject)
+          : q.eq("subject", subject).eq("kind", kind),
+      )
       .take(200);
-    return rows
-      .filter((m) => kind === undefined || m.kind === kind)
-      .map((m) => ({
-        kind: m.kind,
-        scopeId: m.scopeId,
-        role: m.role,
-        isOwner: m.isOwner,
-        suspended: m.suspendedAt !== undefined,
-      }));
+    return rows.map((m) => ({
+      kind: m.kind,
+      scopeId: m.scopeId,
+      role: m.role,
+      isOwner: m.isOwner,
+      suspended: m.suspendedAt !== undefined,
+    }));
   },
 });
 
@@ -144,28 +149,23 @@ export const assign = mutation({
     role: v.string(),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.union(
     v.literal("assigned"),
     v.literal("changed"),
     v.literal("unchanged"),
   ),
-  handler: async (ctx, { kind, scopeId, subject, role, actor, reason }) => {
+  handler: async (ctx, args) => {
+    const { kind, scopeId, subject, role } = args;
     await requireScope(ctx, kind, scopeId);
     const existing = await findMember(ctx, kind, scopeId, subject);
     if (!existing) {
-      await insertMember(ctx, { kind, scopeId, subject, role, actor, reason });
+      await insertMember(ctx, args);
       return "assigned" as const;
     }
     if (existing.role === role) return "unchanged" as const;
-    await changeMemberRole(ctx, existing, {
-      kind,
-      scopeId,
-      subject,
-      role,
-      actor,
-      reason,
-    });
+    await changeMemberRole(ctx, existing, args);
     return "changed" as const;
   },
 });
@@ -177,6 +177,7 @@ export const revoke = mutation({
     subject: v.string(),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.null(),
   handler: async (ctx, args) =>
@@ -185,15 +186,21 @@ export const revoke = mutation({
 
 /** A member leaves; `actor` is a user actor and `actor.subject` is who leaves. */
 export const leave = mutation({
-  args: { kind: v.string(), scopeId: v.string(), actor: vActor },
+  args: {
+    kind: v.string(),
+    scopeId: v.string(),
+    actor: vActor,
+    reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
+  },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, actor }) => {
+  handler: async (ctx, { kind, scopeId, actor, reason, metadata }) => {
     if (actor.type !== "user") {
       throw accessError("INVALID", "Only a user can leave a scope");
     }
     return await removeMember(
       ctx,
-      { kind, scopeId, subject: actor.subject, actor },
+      { kind, scopeId, subject: actor.subject, actor, reason, metadata },
       "member.left",
       "removed by leaving",
     );
@@ -207,9 +214,10 @@ export const suspend = mutation({
     subject: v.string(),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, subject, actor, reason }) => {
+  handler: async (ctx, { kind, scopeId, subject, actor, reason, metadata }) => {
     const member = await requireMember(ctx, kind, scopeId, subject);
     refuseOwner(member, "suspended");
     if (member.suspendedAt !== undefined) return null;
@@ -223,6 +231,7 @@ export const suspend = mutation({
       subject,
       role: member.role,
       reason,
+      metadata: withAppMetadata(undefined, metadata),
     });
     return null;
   },
@@ -235,9 +244,10 @@ export const resume = mutation({
     subject: v.string(),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, subject, actor, reason }) => {
+  handler: async (ctx, { kind, scopeId, subject, actor, reason, metadata }) => {
     const member = await requireMember(ctx, kind, scopeId, subject);
     if (member.suspendedAt === undefined) return null;
     await ctx.db.patch(member._id, {
@@ -252,6 +262,7 @@ export const resume = mutation({
       subject,
       role: member.role,
       reason,
+      metadata: withAppMetadata(undefined, metadata),
     });
     return null;
   },
@@ -269,9 +280,10 @@ export const transferOwnership = mutation({
     to: v.string(),
     actor: vActor,
     reason: v.optional(v.string()),
+    metadata: v.optional(v.any()),
   },
   returns: v.null(),
-  handler: async (ctx, { kind, scopeId, to, actor, reason }) => {
+  handler: async (ctx, { kind, scopeId, to, actor, reason, metadata }) => {
     await requireScope(ctx, kind, scopeId);
     const target = await findMember(ctx, kind, scopeId, to);
     if (!target) {
@@ -306,7 +318,7 @@ export const transferOwnership = mutation({
       role: target.role,
       reason,
       relatedSubject: current?.subject,
-      metadata: { from: current?.subject ?? null },
+      metadata: withAppMetadata({ from: current?.subject ?? null }, metadata),
     });
     return null;
   },

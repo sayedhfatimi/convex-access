@@ -80,6 +80,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                 type: "reach";
               }
             | { name: string; type: "system" };
+          metadata?: any;
+          reason?: string;
           subject: string;
         },
         { more: boolean },
@@ -101,6 +103,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           grantId: string;
+          metadata?: any;
           reason?: string;
         },
         null,
@@ -212,6 +215,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           expiresAt: number;
           grantKind: string;
           kind: string;
+          metadata?: any;
           reason: string;
           role: string;
           scopeId: string;
@@ -238,6 +242,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             | { name: string; type: "system" };
           email?: string;
           emailVerified?: boolean;
+          metadata?: any;
+          reason?: string;
           replaceIfBelow: Array<string>;
           subject: string;
           tokenHash: string;
@@ -268,6 +274,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             visibility: "visible" | "afterClose" | "hidden";
           };
           kind: string;
+          metadata?: any;
+          reason?: string;
           role: string;
           scopeId: string;
           target: string;
@@ -328,6 +336,9 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           invitationId: string;
+          metadata?: any;
+          reason?: string;
+          scope?: { kind: string; scopeId: string };
         },
         null,
         Name
@@ -369,6 +380,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           reason?: string;
           role: string;
           scopeId: string;
@@ -414,6 +426,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
+          reason?: string;
           scopeId: string;
         },
         null,
@@ -464,6 +478,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           reason?: string;
           scopeId: string;
           subject: string;
@@ -485,6 +500,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           reason?: string;
           scopeId: string;
           subject: string;
@@ -506,6 +522,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           reason?: string;
           scopeId: string;
           subject: string;
@@ -527,6 +544,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           reason?: string;
           scopeId: string;
           to: string;
@@ -550,7 +568,9 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           owner?: { role: string; subject: string };
+          reason?: string;
           scopeId: string;
         },
         null,
@@ -570,6 +590,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               }
             | { name: string; type: "system" };
           kind: string;
+          metadata?: any;
           reason?: string;
           scopeId: string;
         },
