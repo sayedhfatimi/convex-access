@@ -1,0 +1,216 @@
+import type { Auth, UserIdentity } from "convex/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clerk } from "./clerk";
+import { combine } from "./combine";
+import { convexAuth } from "./convexAuth";
+import type { Adapter, AdapterCtx } from "./types";
+import { workos } from "./workos";
+
+const authWith = (identity: unknown): Auth =>
+  ({ getUserIdentity: async () => identity }) as unknown as Auth;
+const throwing: Auth = {
+  getUserIdentity: async () => {
+    throw new Error("no token");
+  },
+} as unknown as Auth;
+const id = (extra: Record<string, unknown> = {}): UserIdentity =>
+  ({
+    subject: "user_1",
+    issuer: "https://clerk.example.com/",
+    tokenIdentifier: "x|user_1",
+    ...extra,
+  }) as unknown as UserIdentity;
+
+afterEach(() => vi.useRealTimers());
+
+describe("clerk", () => {
+  it("derives verifiedAt from the most recent factor", async () => {
+    const c = await clerk()({
+      auth: authWith(id({ fva: [7, -1], iat: 1_000_000 })),
+    });
+    expect(c?.verifiedAt).toBe(1_000_000_000 - 420_000);
+  });
+
+  it("uses now minus the token lifetime without iat", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(5_000_000);
+    const c = await clerk()({ auth: authWith(id({ fva: [7, -1] })) });
+    expect(c?.verifiedAt).toBe(5_000_000 - 60_000 - 420_000);
+    const d = await clerk({ tokenLifetimeMs: 600_000 })({
+      auth: authWith(id({ fva: [7, -1] })),
+    });
+    expect(d?.verifiedAt).toBe(5_000_000 - 600_000 - 420_000);
+  });
+
+  it("takes the smallest non-negative entry", async () => {
+    const c = await clerk()({
+      auth: authWith(id({ fva: [10, 2], iat: 1000 })),
+    });
+    expect(c?.verifiedAt).toBe(1_000_000 - 120_000);
+  });
+
+  it("reports no verifiedAt without fva, with both -1, or malformed", async () => {
+    for (const extra of [
+      {},
+      { fva: [-1, -1] },
+      { fva: "x" },
+      { fva: [1] },
+      { fva: [1, "a"] },
+    ]) {
+      const c = await clerk()({ auth: authWith(id(extra)) });
+      expect(c).not.toBeNull();
+      expect(c && "verifiedAt" in c).toBe(false);
+    }
+  });
+
+  it("strips trailing slashes and maps optional fields", async () => {
+    const c = await clerk()({
+      auth: authWith(
+        id({ sid: "sess_1", email: "a@b.c", emailVerified: true }),
+      ),
+    });
+    expect(c).toEqual({
+      subject: "user_1",
+      issuer: "https://clerk.example.com",
+      sessionId: "sess_1",
+      email: "a@b.c",
+      emailVerified: true,
+    });
+  });
+});
+
+describe("workos", () => {
+  it("maps auth_time and sid", async () => {
+    const c = await workos()({
+      auth: authWith(
+        id({ issuer: "https://api.workos.com/", auth_time: 1234, sid: "s" }),
+      ),
+    });
+    expect(c).toEqual({
+      subject: "user_1",
+      issuer: "https://api.workos.com",
+      verifiedAt: 1_234_000,
+      sessionId: "s",
+    });
+  });
+
+  it("omits verifiedAt when auth_time is not a number", async () => {
+    const c = await workos()({ auth: authWith(id({ auth_time: "1" })) });
+    expect(c && "verifiedAt" in c).toBe(false);
+  });
+});
+
+describe("emailVerified", () => {
+  const cases: [string, Record<string, unknown>, boolean | undefined][] = [
+    ["standard field", { emailVerified: true }, true],
+    ["raw boolean claim", { email_verified: false }, false],
+    ["raw string claim true", { email_verified: "true" }, true],
+    ["raw string claim false", { email_verified: "false" }, false],
+    ["absent", {}, undefined],
+  ];
+  for (const [name, extra, want] of cases) {
+    for (const [pn, adapter] of [
+      ["clerk", clerk()],
+      ["workos", workos()],
+    ] as const) {
+      it(`${pn}: ${name}`, async () => {
+        const c = await adapter({ auth: authWith(id(extra)) });
+        expect(c?.emailVerified).toBe(want);
+        if (want === undefined) expect(c && "emailVerified" in c).toBe(false);
+      });
+    }
+  }
+});
+
+describe("convexAuth", () => {
+  const calls: { ref: unknown; args: unknown }[] = [];
+  const mk = (result: { userId: string } | null) =>
+    (async (ref: unknown, args: unknown) => {
+      calls.push({ ref, args });
+      return result;
+    }) as unknown as NonNullable<AdapterCtx["runQuery"]>;
+  const component = {
+    public: { getSession: "REF" },
+  } as unknown as Parameters<typeof convexAuth>[0] extends infer O
+    ? NonNullable<O extends { component?: infer C } ? C : never>
+    : never;
+
+  it("resolves the user through getSession", async () => {
+    calls.length = 0;
+    const c = await convexAuth({ component })({
+      auth: authWith(id({ subject: "sess|1" })),
+      runQuery: mk({ userId: "u9" }),
+    });
+    expect(c).toEqual({
+      subject: "u9",
+      issuer: "https://clerk.example.com",
+      sessionId: "sess|1",
+    });
+    expect(calls).toEqual([{ ref: "REF", args: { sessionId: "sess|1" } }]);
+  });
+
+  it("returns null for a gone session", async () => {
+    const c = await convexAuth({ component })({
+      auth: authWith(id()),
+      runQuery: mk(null),
+    });
+    expect(c).toBeNull();
+  });
+
+  it("throws a configuration error without runQuery", async () => {
+    await expect(
+      convexAuth({ component })({ auth: authWith(id()) }),
+    ).rejects.toThrow(/runQuery/);
+  });
+
+  it("defaults to the generic auth component", async () => {
+    calls.length = 0;
+    await convexAuth()({ auth: authWith(id()), runQuery: mk(null) });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toEqual({ sessionId: "user_1" });
+  });
+
+  it("lets runQuery errors propagate", async () => {
+    const boom = (async () => {
+      throw new Error("component down");
+    }) as unknown as NonNullable<AdapterCtx["runQuery"]>;
+    await expect(
+      convexAuth({ component })({ auth: authWith(id()), runQuery: boom }),
+    ).rejects.toThrow("component down");
+  });
+});
+
+describe("every adapter", () => {
+  const rq = (async () => ({ userId: "u" })) as unknown as NonNullable<
+    AdapterCtx["runQuery"]
+  >;
+  const all: [string, Adapter][] = [
+    ["clerk", clerk()],
+    ["workos", workos()],
+    ["convexAuth", convexAuth()],
+  ];
+  for (const [name, adapter] of all) {
+    it(`${name} returns null with no identity`, async () => {
+      expect(await adapter({ auth: authWith(null), runQuery: rq })).toBeNull();
+    });
+    it(`${name} returns null when getUserIdentity throws`, async () => {
+      expect(await adapter({ auth: throwing, runQuery: rq })).toBeNull();
+    });
+  }
+});
+
+describe("combine", () => {
+  const caller = { subject: "a", issuer: "i" };
+  const none: Adapter = async () => null;
+  const some: Adapter = async () => caller;
+  it("returns the first non-null", async () => {
+    const other: Adapter = async () => ({ subject: "b", issuer: "i" });
+    expect(await combine(none, some, other)({ auth: authWith(null) })).toBe(
+      caller,
+    );
+  });
+  it("returns null when all are null", async () => {
+    expect(await combine(none, none)({ auth: authWith(null) })).toBeNull();
+    expect(await combine()({ auth: authWith(null) })).toBeNull();
+  });
+});

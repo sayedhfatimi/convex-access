@@ -1,0 +1,33 @@
+import type { Auth, UserIdentity } from "convex/server";
+
+/** `getUserIdentity()`, with a throw (an HTTP action without a token) read as signed out. */
+export async function readIdentity(auth: Auth): Promise<UserIdentity | null> {
+  try {
+    return await auth.getUserIdentity();
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a claim Convex passes through as a custom claim. */
+export function claim(identity: UserIdentity, name: string): unknown {
+  return (identity as Record<string, unknown>)[name];
+}
+
+export const isNumber = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+
+/**
+ * `emailVerified` from the standard identity field when it is a boolean, else
+ * from a raw `email_verified` claim (boolean, or the string "true"/"false",
+ * because some JWT templates emit strings). `undefined` otherwise.
+ */
+export function readEmailVerified(identity: UserIdentity): boolean | undefined {
+  if (typeof identity.emailVerified === "boolean")
+    return identity.emailVerified;
+  const raw = claim(identity, "email_verified");
+  if (typeof raw === "boolean") return raw;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return undefined;
+}

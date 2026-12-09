@@ -1,10 +1,8 @@
+import { normalizeIssuer } from "../shared/issuer";
 import { allows } from "../shared/match";
 import type { GrantKindDef, Policy, ScopeKindDef } from "./types";
 
-/** Strips trailing slashes, so `https://x/` and `https://x` compare equal. */
-export function normalizeIssuer(issuer: string): string {
-  return issuer.replace(/\/+$/, "");
-}
+export { normalizeIssuer };
 
 const has = (record: object | undefined, key: string): boolean =>
   record !== undefined && Object.hasOwn(record, key);
