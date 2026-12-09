@@ -49,8 +49,8 @@ export default defineSchema({
     sessionKeys: v.array(v.string()),
     expiryJob: v.optional(v.id("_scheduled_functions")),
   })
-    .index("by_scope_subject", ["kind", "scopeId", "subject"])
     .index("by_scope_subject_open", ["kind", "scopeId", "subject", "closedAt"])
+    .index("by_scope_open", ["kind", "scopeId", "closedAt"])
     .index("by_scope", ["kind", "scopeId"])
     .index("by_subject", ["subject"]),
 

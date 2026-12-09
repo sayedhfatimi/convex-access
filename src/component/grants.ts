@@ -106,7 +106,9 @@ export const markSession = mutation({
   handler: async (ctx, { grantId, sessionKey }) => {
     const grant = await ctx.db.get(grantId);
     if (!grant) throw accessError("NOT_FOUND", "Grant does not exist");
-    if (grant.closedAt !== undefined) return false;
+    if (grant.closedAt !== undefined || grant.expiresAt <= Date.now()) {
+      return false;
+    }
     if (grant.sessionKeys.includes(sessionKey)) return false;
     await ctx.db.patch(grantId, {
       sessionKeys: [...grant.sessionKeys, sessionKey].slice(-SESSION_KEY_CAP),
@@ -144,13 +146,22 @@ export const list = query({
   returns: v.array(vGrant),
   handler: async (ctx, { kind, scopeId, view, includeClosed }) => {
     await requireScope(ctx, kind, scopeId);
-    const rows = await ctx.db
-      .query("grants")
-      .withIndex("by_scope", (q) => q.eq("kind", kind).eq("scopeId", scopeId))
-      .order("desc")
-      .take(LIST_LIMIT);
+    const rows = includeClosed
+      ? await ctx.db
+          .query("grants")
+          .withIndex("by_scope", (q) =>
+            q.eq("kind", kind).eq("scopeId", scopeId),
+          )
+          .order("desc")
+          .take(LIST_LIMIT)
+      : await ctx.db
+          .query("grants")
+          .withIndex("by_scope_open", (q) =>
+            q.eq("kind", kind).eq("scopeId", scopeId).eq("closedAt", undefined),
+          )
+          .order("desc")
+          .take(LIST_LIMIT);
     return rows
-      .filter((g) => includeClosed || g.closedAt === undefined)
       .filter((g) => {
         if (view === "admin") return true;
         if (g.visibility === "hidden") return false;
