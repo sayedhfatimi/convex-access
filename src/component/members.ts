@@ -6,6 +6,7 @@ import type { Doc } from "./_generated/dataModel.js";
 import type { MutationCtx, QueryCtx } from "./_generated/server.js";
 import { mutation, query } from "./_generated/server.js";
 import { writeAudit } from "./lib/audit.js";
+import { changeMemberRole, findMember, insertMember } from "./lib/members.js";
 import { requireScope } from "./lib/scope.js";
 
 const vMember = v.object({
@@ -27,20 +28,6 @@ const toMember = (m: Doc<"memberships">) => ({
   createdAt: m.createdAt,
   updatedAt: m.updatedAt,
 });
-
-async function findMember(
-  ctx: QueryCtx,
-  kind: string,
-  scopeId: string,
-  subject: string,
-) {
-  return await ctx.db
-    .query("memberships")
-    .withIndex("by_scope_subject", (q) =>
-      q.eq("kind", kind).eq("scopeId", scopeId).eq("subject", subject),
-    )
-    .first();
-}
 
 async function requireMember(
   ctx: QueryCtx,
@@ -166,45 +153,18 @@ export const assign = mutation({
   handler: async (ctx, { kind, scopeId, subject, role, actor, reason }) => {
     await requireScope(ctx, kind, scopeId);
     const existing = await findMember(ctx, kind, scopeId, subject);
-    const now = Date.now();
     if (!existing) {
-      await ctx.db.insert("memberships", {
-        kind,
-        scopeId,
-        subject,
-        role,
-        isOwner: false,
-        grantedBy: actor,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await writeAudit(ctx, {
-        actor,
-        action: "member.assigned",
-        kind,
-        scopeId,
-        subject,
-        role,
-        reason,
-      });
+      await insertMember(ctx, { kind, scopeId, subject, role, actor, reason });
       return "assigned" as const;
     }
     if (existing.role === role) return "unchanged" as const;
-    // isOwner and suspendedAt are left as they are: a role change moves neither.
-    await ctx.db.patch(existing._id, {
-      role,
-      grantedBy: actor,
-      updatedAt: now,
-    });
-    await writeAudit(ctx, {
-      actor,
-      action: "member.roleChanged",
+    await changeMemberRole(ctx, existing, {
       kind,
       scopeId,
       subject,
       role,
+      actor,
       reason,
-      metadata: { from: existing.role },
     });
     return "changed" as const;
   },

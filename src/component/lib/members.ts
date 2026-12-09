@@ -1,0 +1,80 @@
+import type { Actor } from "../../shared/types.js";
+import type { Doc } from "../_generated/dataModel.js";
+import type { MutationCtx, QueryCtx } from "../_generated/server.js";
+import { writeAudit } from "./audit.js";
+
+export async function findMember(
+  ctx: QueryCtx,
+  kind: string,
+  scopeId: string,
+  subject: string,
+) {
+  return await ctx.db
+    .query("memberships")
+    .withIndex("by_scope_subject", (q) =>
+      q.eq("kind", kind).eq("scopeId", scopeId).eq("subject", subject),
+    )
+    .first();
+}
+
+type Target = {
+  kind: string;
+  scopeId: string;
+  subject: string;
+  role: string;
+  actor: Actor;
+  reason?: string;
+  invitationId?: Doc<"audit">["invitationId"];
+};
+
+/** Insert a non-owner membership and audit `member.assigned`. */
+export async function insertMember(ctx: MutationCtx, a: Target) {
+  const now = Date.now();
+  await ctx.db.insert("memberships", {
+    kind: a.kind,
+    scopeId: a.scopeId,
+    subject: a.subject,
+    role: a.role,
+    isOwner: false,
+    grantedBy: a.actor,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await writeAudit(ctx, {
+    actor: a.actor,
+    action: "member.assigned",
+    kind: a.kind,
+    scopeId: a.scopeId,
+    subject: a.subject,
+    role: a.role,
+    invitationId: a.invitationId,
+    reason: a.reason,
+  });
+}
+
+/**
+ * Change an existing member's role and audit `member.roleChanged`. `isOwner`
+ * and `suspendedAt` are left as they are: a role change moves neither.
+ */
+export async function changeMemberRole(
+  ctx: MutationCtx,
+  existing: Doc<"memberships">,
+  a: Target,
+) {
+  await ctx.db.patch(existing._id, {
+    role: a.role,
+    grantedBy: a.actor,
+    updatedAt: Date.now(),
+  });
+  await writeAudit(ctx, {
+    actor: a.actor,
+    action: "member.roleChanged",
+    kind: a.kind,
+    scopeId: a.scopeId,
+    subject: a.subject,
+    role: a.role,
+    invitationId: a.invitationId,
+    reason: a.reason,
+    metadata: { from: existing.role },
+  });
+}
