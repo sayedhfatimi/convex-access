@@ -30,7 +30,7 @@ Checks:
 - **Typed.** Permission and role names are checked by TypeScript against your policy.
 - **Reactive.** Checks run in queries, so a revoked role takes effect at once in every open client.
 - **Issuer locking.** Each kind of scope lists the token issuers it accepts, so a customer account can never hold a staff role.
-- **Step-up.** A check can require a recent sign-in (`freshWithin`).
+- **Step-up.** A check can require a recent sign-in (`freshWithin`), where the provider's token says when the user signed in: WorkOS does; Clerk and Convex Auth don't through Convex today.
 
 Changes:
 

@@ -58,4 +58,4 @@ After the move, drop the old issuer from the policy and the old adapter from `co
 
 ## What does change
 
-Each adapter reads different claims, so step-up and email invitations depend on the provider: see [Capabilities](README.md). With Clerk, `freshWithin` uses `fva`; with WorkOS, it means "signed in within".
+Each adapter reads different claims, so step-up and email invitations depend on the provider: see [Capabilities](README.md). With WorkOS, `freshWithin` means "signed in within"; with Clerk and Convex Auth, it always fails with `REVERIFY` today.

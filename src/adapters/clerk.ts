@@ -15,12 +15,16 @@ const MINUTE_MS = 60_000;
 
 /**
  * Adapter for Clerk. Email-bound invitations need `email_verified` in the
- * token (add it to your `convex` JWT template). Step-up checks
- * (`freshWithin`) need the `fva` claim, which only Clerk's session token
- * carries: a JWT template can't (Clerk has no shortcode for it), so through
- * a template every `freshWithin` check fails closed with `REVERIFY`.
+ * token (add it to your `convex` JWT template).
  *
- * Convex's `getUserIdentity()` does not return `iat`, so the verification time
+ * Step-up (`freshWithin`) is unavailable on Clerk today: every check fails
+ * closed with `REVERIFY`. `verifiedAt` comes from the `fva` claim, which never
+ * reaches the adapter: a JWT template can't carry it (Clerk has no shortcode
+ * for it), and Convex's `getUserIdentity()` drops it from Clerk's session
+ * token because it leaves array claims out. This code still reads `fva` when
+ * present, so step-up works if Convex starts passing array claims through.
+ *
+ * `getUserIdentity()` does not return `iat` either, so the verification time
  * is `now - tokenLifetimeMs - m minutes`, where `m` is the smaller
  * non-negative entry of `fva`. Set `tokenLifetimeMs` to the lifetime of the
  * token that carries `fva`, or longer: a longer assumed lifetime makes

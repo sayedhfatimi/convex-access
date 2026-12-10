@@ -95,7 +95,7 @@ describe("documentation samples", () => {
         }
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(164);
+    expect(checked).toBeGreaterThanOrEqual(163);
     expect(mismatched).toEqual([]);
   });
 

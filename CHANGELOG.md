@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Clerk docs: step-up (`freshWithin`) is unavailable on Clerk, and every check on a Clerk caller fails closed with `REVERIFY`. The docs said Clerk's session token made it work; a live check found that Convex's `getUserIdentity()` drops the token's `fva` array claim, and a JWT template can't carry `fva` at all. The Clerk page, the capabilities table, the security and ownership pages, the `clerk()` reference and its JSDoc now say so, and the Clerk page points to doing step-up outside convex-access, such as with Clerk's own reverification. `clerk()` is unchanged: it still reads `fva` when present, so step-up starts working if Convex passes array claims through.
+
 ## 0.1.2 — 2026-12-09
 
 Documentation only; no change to the component's API or behaviour.
