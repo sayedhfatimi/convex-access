@@ -547,3 +547,305 @@ describe("links into the API reference", () => {
     expect(broken).toEqual([]);
   });
 });
+
+/*
+ * The docs site's row contract, in markdown form. The site
+ * (convex-access-site) rewrites each reference page's HTML in
+ * `layouts/_partials/reference/content.html`, and
+ * `scripts/check-reference.ts` fails its build when a page breaks the
+ * contract. These are the same rules, applied to the markdown: `<code>`
+ * becomes a backtick span, and a link's URL takes the one level of nested
+ * parens a type may hold. Keep them in step with the site's.
+ */
+
+/** `$label`: the site turns a paragraph opening `**Label:**` into a label. */
+const LABEL = /^\*\*([A-Z][a-z]+(?: [a-z]+)*):\*\*/;
+/** `$param`: the site turns a list item opening like this into a row. */
+const PARAM =
+  /^`([^`]+)` \(((?:[^()\n]|\([^()\n]*\))*?)\)(\.|:|, required\.|, required:|, optional\.|, optional:|, required inside the object:|, required by the signature\.|, default (?:[^.:`]|\.[0-9])*(?:`[^`]*`)?[.:])/;
+/** `$def`: the site turns a list item opening like this into a definition row. */
+const DEF = /^((?:`[^`]*`\s*)+): /;
+
+const BULLET = /^( *)[-*+] +(.*)$/;
+const HEADING = /^ {0,3}#{1,6} /;
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * What the site's build reports for one reference page:
+ * - a paragraph that is only `**Text:**`, where the label rule doesn't take
+ *   the text;
+ * - on an entry page (not the section page, `README.md`), every item of the
+ *   first list after `**Parameters:**`, nested items included, that is not a
+ *   `$param` row. That list must start before the next label or heading.
+ * An item's text is its first paragraph, lines joined by newlines, as the
+ * built HTML has it.
+ */
+function rowShapeProblems(markdown: string, sectionPage = false): string[] {
+  let fence = false;
+  const lines = markdown.split("\n").map((line) => {
+    if (/^ *(```|~~~)/.test(line)) {
+      fence = !fence;
+      return "";
+    }
+    return fence ? "" : line;
+  });
+  const blank = (i: number) => (lines[i] ?? "").trim() === "";
+  const problems: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (!(i === 0 || blank(i - 1) || HEADING.test(lines[i - 1] as string)))
+      continue;
+
+    const bold = /^\*\*([^*`]*?):\s*\*\*\s*$/.exec(line);
+    const next = lines[i + 1] ?? "";
+    if (
+      bold &&
+      (next.trim() === "" || BULLET.test(next) || HEADING.test(next)) &&
+      !/^\*\*[A-Z][a-z]+(?: [a-z]+)*:\*\*\s*$/.test(line)
+    )
+      problems.push(`label not transformed: ${bold[1]}`);
+
+    if (sectionPage || LABEL.exec(line)?.[1] !== "Parameters") continue;
+
+    let j = i + 1;
+    while (j < lines.length && !BULLET.test(lines[j] as string)) {
+      const l = lines[j] as string;
+      if (HEADING.test(l) || (blank(j - 1) && LABEL.test(l))) break;
+      j++;
+    }
+    const first = BULLET.exec(lines[j] ?? "");
+    if (!first) continue;
+    const base = (first[1] as string).length;
+
+    const items: string[] = [];
+    // Whether the last item's first paragraph is still open.
+    let open = false;
+    for (let k = j; k < lines.length; k++) {
+      const l = lines[k] as string;
+      const indent = l.length - l.trimStart().length;
+      const bullet = BULLET.exec(l);
+      if (l.trim() === "") {
+        open = false;
+      } else if (HEADING.test(l)) {
+        break;
+      } else if (bullet && indent >= base) {
+        items.push(bullet[2] as string);
+        open = true;
+      } else if (open && !bullet) {
+        // Indented, or a lazy continuation of the item's paragraph.
+        items[items.length - 1] += `\n${l.trim()}`;
+      } else if (indent <= base) {
+        break;
+      }
+    }
+
+    for (const item of items) {
+      if (PARAM.test(item)) continue;
+      const term = DEF.exec(item);
+      problems.push(
+        term
+          ? `definition row in a Parameters list: ${oneLine((term[1] as string).replaceAll("`", ""))}`
+          : `parameter not in a row: ${oneLine(item).slice(0, 80)}`,
+      );
+    }
+  }
+  return problems;
+}
+
+describe("reference row shapes (the docs site's contract)", () => {
+  const page = (...lines: string[]) => `# Page\n\n${lines.join("\n")}\n`;
+
+  test("every Parameters item in the reference is a row, and every label is one", () => {
+    let items = 0;
+    const problems: string[] = [];
+    for (const [path, text] of Object.entries(referencePages)) {
+      const sectionPage = path.endsWith("/README.md");
+      for (const p of rowShapeProblems(text, sectionPage))
+        problems.push(`${path}: ${p}`);
+      if (!sectionPage)
+        for (const block of text.split(/^\*\*Parameters:\*\*/m).slice(1))
+          items +=
+            (block.split(/^\*\*[A-Z]|^#/m)[0] as string).match(/^ *- /gm)
+              ?.length ?? 0;
+    }
+    expect(items).toBeGreaterThanOrEqual(209);
+    expect(problems).toEqual([]);
+  });
+
+  // The vectors below are the site's own fixtures (scripts/check-reference.test.ts
+  // and the decimal-default test in scripts/check-links.test.ts), in markdown.
+
+  test("passes rows, nested rows included", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "## `send`",
+          "",
+          "**Parameters:**",
+          "",
+          "- `to` (string), required.",
+          "- `options` (object), optional:",
+          "  - `cc` (string).",
+          "  - `bcc` ([`Address`](#address)), default `none`.",
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("reports a Parameters item outside a row", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `from` (string).",
+          "- `to` (string), later:",
+        ),
+      ),
+    ).toEqual(["parameter not in a row: `to` (string), later:"]);
+  });
+
+  test("checks nested Parameters lists", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `options` (object):",
+          "  - `cc` (string).",
+          "  - `bcc` (string), nested",
+        ),
+      ),
+    ).toEqual(["parameter not in a row: `bcc` (string), nested"]);
+  });
+
+  test("does not check lists outside Parameters", () => {
+    expect(rowShapeProblems(page("**Returns:**", "", "- `x` (y), z"))).toEqual(
+      [],
+    );
+  });
+
+  test("a Parameters label with only text owns no list after the next label or heading", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:** one argument.",
+          "",
+          "**Behaviour:**",
+          "",
+          "- It is called once.",
+          "",
+          "**Parameters:** none.",
+          "",
+          "## `next`",
+          "",
+          "- `x` (y), z",
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("checks the list after a Parameters label with text", () => {
+    expect(
+      rowShapeProblems(
+        page("**Parameters:** an object:", "", "- `to` (string), later:"),
+      ),
+    ).toEqual(["parameter not in a row: `to` (string), later:"]);
+  });
+
+  test("a Parameters label with only text at the end of the page owns no list", () => {
+    expect(rowShapeProblems(page("**Parameters:** none."))).toEqual([]);
+  });
+
+  test("a problem line is one line, whatever the item's text", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- first line",
+          "  ::error::second line",
+          "  third",
+        ),
+      ),
+    ).toEqual([
+      "parameter not in a row: first line ::error::second line third",
+    ]);
+  });
+
+  test("accepts definition rows outside Parameters", () => {
+    expect(
+      rowShapeProblems(page("**Errors:**", "", "- `Invalid`: bad input.")),
+    ).toEqual([]);
+  });
+
+  test("reports a definition row in a Parameters list, nested lists included", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `to`: the address.",
+          "- `options` (object):",
+          "  - `cc`: copies.",
+        ),
+      ),
+    ).toEqual([
+      "definition row in a Parameters list: to",
+      "definition row in a Parameters list: cc",
+    ]);
+  });
+
+  test("reports a label paragraph the label rule does not take", () => {
+    expect(rowShapeProblems(page("**See Also:**", "", "- [`x`](#x)"))).toEqual([
+      "label not transformed: See Also",
+    ]);
+    // Text after the bold makes it no label paragraph, so the site lets it be.
+    expect(rowShapeProblems(page("**See Also:** [`x`](#x)."))).toEqual([]);
+  });
+
+  test("a decimal default stays whole; an unclosed paren never makes a row", () => {
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `factor` (`number`), default 1.5. How much to back off.",
+          "- `ratio` (number), optional. Defaults to 0.25. The share kept.",
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      PARAM.test("`mode` (see below\n\nProse after the list ends here)."),
+    ).toBe(false);
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `mode` (see below",
+          "",
+          "Prose ends here).",
+        ),
+      ),
+    ).toEqual(["parameter not in a row: `mode` (see below"]);
+  });
+
+  test("the section page makes no rows, so its lists are not checked", () => {
+    expect(
+      rowShapeProblems(
+        page("**Parameters:**", "", "- `to`: the address."),
+        true,
+      ),
+    ).toEqual([]);
+  });
+
+  test("$def matches what $param misses, and $param wins where both would", () => {
+    expect(DEF.test("`to`: the address.")).toBe(true);
+    expect(DEF.test("`a` `b`: both.")).toBe(true);
+    expect(PARAM.test("`to`: the address.")).toBe(false);
+    expect(LABEL.exec("**See also:** x")?.[1]).toBe("See also");
+    expect(LABEL.test("**See Also:**")).toBe(false);
+  });
+});
