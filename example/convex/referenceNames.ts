@@ -49,6 +49,7 @@ export const ACCESS_MEMBERS = [
   "listGrants",
   "listAudit",
   "myScopes",
+  "myGrants",
 ] as const;
 
 /** Every key of `SystemAccess`, the object `asSystem` returns. */
@@ -109,6 +110,7 @@ export const CONTEXTS = {
   listGrants: "query, mutation or action",
   listAudit: "query, mutation or action",
   myScopes: "query, mutation or action",
+  myGrants: "query, mutation or action",
   "SystemAccess.createScope": "mutation or action",
   "SystemAccess.assign": "mutation or action",
   "SystemAccess.revoke": "mutation or action",

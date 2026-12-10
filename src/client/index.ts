@@ -79,6 +79,7 @@ export type {
   InvitationBind,
   InviteOptions,
   Member,
+  MyGrant,
   MyScope,
   RunMutationCtx,
 } from "./admin.js";

@@ -19,6 +19,7 @@ import type {
   InviteOptions,
   KindOf,
   Member,
+  MyGrant,
   MyScope,
   Permissions,
   Policy,
@@ -77,6 +78,7 @@ interface AccessMethods<Pol extends Policy> {
   listGrants<K extends KindOf<Pol>>(ctx: QueryCtx | MutationCtx | ActionCtx, scope: ScopeRef<K>, opts?: { includeClosed?: boolean }): Promise<Grant[]>;
   listAudit<K extends KindOf<Pol>>(ctx: QueryCtx | MutationCtx | ActionCtx, scope: ScopeRef<K>, paginationOpts: PaginationOptions): Promise<PaginationResult<AuditEntry>>;
   myScopes(ctx: QueryCtx | MutationCtx | ActionCtx, kind?: KindOf<Pol>): Promise<MyScope[]>;
+  myGrants(ctx: QueryCtx | MutationCtx | ActionCtx, kind?: KindOf<Pol>): Promise<MyGrant[]>;
 }
 
 // biome-ignore format: documented signatures are copied verbatim into docs/reference

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { clerk } from "../../src/adapters/clerk.js";
 import { defineAccess } from "../../src/client/index.js";
 import { sha256Hex } from "../../src/shared/token.js";
@@ -1208,6 +1208,134 @@ describe("grants and lists", () => {
     expect(mine.map((s) => s.scopeId).sort()).toEqual(["acme", "beta"]);
     // A staff sign-in with the same subject holds none of them.
     expect(await staff("alice").query(api.orgs.mine, {})).toEqual([]);
+  });
+
+  test("myGrants lists the caller's own open grants, hidden ones included", async () => {
+    const { t, component, seed, customer, staff } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.scope("team", "t1");
+    await seed.member("org", "acme", "vic", "viewer");
+    const open = (over: Record<string, unknown>) =>
+      t.mutation(component.grants.open, {
+        kind: "org",
+        scopeId: "acme",
+        subject: "vic",
+        role: "admin",
+        grantKind: "breakglass",
+        reason: "incident 7",
+        visibility: "hidden",
+        expiresAt: Date.now() + HOUR,
+        actor: SYSTEM,
+        ...over,
+      });
+    const expiresAt = Date.now() + HOUR;
+    const hidden = await open({ expiresAt });
+    const inTeam = await open({
+      kind: "team",
+      scopeId: "t1",
+      role: "editor",
+      visibility: "visible",
+      expiresAt,
+    });
+    // Closed: left out.
+    const closed = await open({});
+    await t.mutation(component.grants.close, {
+      grantId: closed,
+      actor: SYSTEM,
+    });
+    // Its kind accepts only staff sign-ins: left out for a customer caller.
+    const support = await open({ grantKind: "support", visibility: "visible" });
+    // A grant kind, a role and a scope kind the policy doesn't declare.
+    await open({ grantKind: "ghost" });
+    await open({ role: "ghost" });
+    await seed.scope("zzz", "z1");
+    await open({ kind: "zzz", scopeId: "z1" });
+    // Someone else's.
+    await open({ subject: "carol" });
+
+    const vic = customer("vic");
+    const mine = await vic.query(internal.checksProbe.myGrantsAny, {});
+    expect(mine).toEqual([
+      {
+        grantId: hidden,
+        kind: "org",
+        scopeId: "acme",
+        role: "admin",
+        grantKind: "breakglass",
+        reason: "incident 7",
+        expiresAt,
+        suspended: false,
+      },
+      {
+        grantId: inTeam,
+        kind: "team",
+        scopeId: "t1",
+        role: "editor",
+        grantKind: "breakglass",
+        reason: "incident 7",
+        expiresAt,
+        suspended: false,
+      },
+    ]);
+    // `kind` filters the scope kind, and must be declared.
+    const teams = await vic.query(internal.checksProbe.myGrantsAny, {
+      kind: "team",
+    });
+    expect(teams.map((g) => g.grantId)).toEqual([inTeam]);
+    expect(
+      await codeOf(
+        vic.query(internal.checksProbe.myGrantsAny, { kind: "zzz" }),
+      ),
+    ).toBe("INVALID");
+    // The support grant shows to the same subject signed in as staff.
+    const asStaff = await staff("vic").query(
+      internal.checksProbe.myGrantsAny,
+      {},
+    );
+    expect(asStaff.map((g) => g.grantId)).toEqual([support]);
+    // No caller: UNAUTHENTICATED.
+    expect(await codeOf(t.query(internal.checksProbe.myGrantsAny, {}))).toBe(
+      "UNAUTHENTICATED",
+    );
+  });
+
+  test("myGrants marks a suspended membership and leaves out expired grants", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, component, seed, customer } = setup();
+      await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+      await seed.member("org", "acme", "vic", "viewer");
+      await t.mutation(component.members.suspend, {
+        kind: "org",
+        scopeId: "acme",
+        subject: "vic",
+        actor: SYSTEM,
+      });
+      const grant = (expiresAt: number) =>
+        t.mutation(component.grants.open, {
+          kind: "org",
+          scopeId: "acme",
+          subject: "vic",
+          role: "admin",
+          grantKind: "breakglass",
+          reason: "incident 7",
+          visibility: "afterClose",
+          expiresAt,
+          actor: SYSTEM,
+        });
+      const now = Date.now();
+      await grant(now + 1_000);
+      const lasting = await grant(now + HOUR);
+      // Past the first expiry, before its expiry job runs: still an open row.
+      vi.setSystemTime(now + 2_000);
+      const mine = await customer("vic").query(
+        internal.checksProbe.myGrantsAny,
+        {},
+      );
+      expect(mine).toMatchObject([{ grantId: lasting, suspended: true }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

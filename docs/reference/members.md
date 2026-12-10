@@ -240,6 +240,26 @@ The scopes the caller is a member of, at most 200, optionally of one kind. It wo
 - `Sign in to continue`: no caller. The code is `UNAUTHENTICATED`.
 - `Unknown scope kind`: `kind` is not in the policy. The code is `INVALID`.
 
+## `myGrants`
+
+```ts
+myGrants(ctx: QueryCtx | MutationCtx | ActionCtx, kind?: KindOf<Pol>): Promise<MyGrant[]>;
+```
+
+The caller's own open grants, at most 200, optionally in scopes of one kind. It works from a query, mutation or action, and needs no permission. A grant's [visibility](../grants.md#visibility) governs what the scope's side sees, never the holder: a `hidden` grant is listed to the person holding it.
+
+**Parameters:**
+
+- `ctx` (`QueryCtx | MutationCtx | ActionCtx`), required.
+- `kind` (`KindOf<Pol>`), optional. Only grants in scopes of this kind.
+
+**Returns:** `Promise<MyGrant[]>`; see [`MyGrant`](#mygrant). Closed and expired grants are left out, and so are grants whose grant kind doesn't accept the caller's issuer, grant kinds the policy doesn't declare, and roles the scope kind doesn't declare. A grant in a scope where the caller's membership is suspended is listed, with `suspended: true`.
+
+**Errors:**
+
+- `Sign in to continue`: no caller. The code is `UNAUTHENTICATED`.
+- `Unknown scope kind`: `kind` is not in the policy. The code is `INVALID`.
+
 ## `AdminMethods`
 
 ```ts
@@ -394,6 +414,12 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
   ): Promise<PaginationResult<AuditEntry>>;
   /** The caller's memberships (at most 200), in kinds that accept the caller's issuer. */
   myScopes(ctx: Q, kind?: KindOf<Pol>): Promise<MyScope[]>;
+  /**
+   * The caller's own open, unexpired grants (at most 200), whatever their
+   * visibility, in kinds the policy declares, whose grant kind accepts the
+   * caller's issuer.
+   */
+  myGrants(ctx: Q, kind?: KindOf<Pol>): Promise<MyGrant[]>;
 };
 ```
 
@@ -458,3 +484,13 @@ export type MyScope = FunctionReturnType<
 ```
 
 A scope the caller belongs to, from [`myScopes`](#myscopes): `kind`, `scopeId`, `role`, `isOwner` and `suspended`.
+
+## `MyGrant`
+
+```ts
+export type MyGrant = FunctionReturnType<
+  ComponentApi["grants"]["ofSubject"]
+>[number];
+```
+
+One of the caller's own grants, from [`myGrants`](#mygrants): `grantId`, `kind`, `scopeId`, `role`, `grantKind`, `reason`, `expiresAt` (ms since the epoch) and `suspended` (whether the caller's membership in that scope is suspended).

@@ -220,6 +220,22 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         boolean,
         Name
       >;
+      ofSubject: FunctionReference<
+        "query",
+        "internal",
+        { kind?: string; subject: string },
+        Array<{
+          expiresAt: number;
+          grantId: string;
+          grantKind: string;
+          kind: string;
+          reason: string;
+          role: string;
+          scopeId: string;
+          suspended: boolean;
+        }>,
+        Name
+      >;
       open: FunctionReference<
         "mutation",
         "internal",

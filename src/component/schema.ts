@@ -63,6 +63,7 @@ export default defineSchema({
     .index("by_scope_open", ["kind", "scopeId", "closedAt"])
     .index("by_scope", ["kind", "scopeId"])
     .index("by_subject", ["subject"])
+    .index("by_subject_open", ["subject", "closedAt", "kind"])
     .index("by_opened_by", ["openedBySubject"])
     .index("by_closed_by", ["closedBySubject"]),
 

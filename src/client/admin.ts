@@ -87,6 +87,11 @@ export type MyScope = FunctionReturnType<
   ComponentApi["members"]["ofSubject"]
 >[number];
 
+/** One of the caller's own open grants, from `myGrants`. */
+export type MyGrant = FunctionReturnType<
+  ComponentApi["grants"]["ofSubject"]
+>[number];
+
 /** One audit entry. */
 export type AuditEntry = {
   _id: string;
@@ -300,6 +305,12 @@ export type AdminMethods<Pol extends Policy, Q, M> = {
   ): Promise<PaginationResult<AuditEntry>>;
   /** The caller's memberships (at most 200), in kinds that accept the caller's issuer. */
   myScopes(ctx: Q, kind?: KindOf<Pol>): Promise<MyScope[]>;
+  /**
+   * The caller's own open, unexpired grants (at most 200), whatever their
+   * visibility, in kinds the policy declares, whose grant kind accepts the
+   * caller's issuer.
+   */
+  myGrants(ctx: Q, kind?: KindOf<Pol>): Promise<MyGrant[]>;
 };
 
 /** The component and compiled policy every change works with. */
@@ -1031,6 +1042,28 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
           Object.hasOwn(scopes, r.kind) &&
           acceptsIssuer(scopes[r.kind].issuers, who.issuer),
       );
+    },
+
+    async myGrants(ctx: Q, kind?: string) {
+      const who = requireCaller(await whoOf(ctx));
+      if (kind !== undefined) kindDefOf(compiled, kind);
+      const rows = await ctx.runQuery(
+        component.grants.ofSubject,
+        defined({ subject: who.subject, kind }),
+      );
+      const scopes = compiled.policy.scopes;
+      const now = Date.now();
+      return rows.filter((r) => {
+        if (!Object.hasOwn(scopes, r.kind)) return false;
+        // The issuers each declared grant kind accepts, as `evaluate` uses them.
+        const byGrant = compiled.grantIssuers.get(r.kind) ?? {};
+        return (
+          Object.hasOwn(byGrant, r.grantKind) &&
+          acceptsIssuer(byGrant[r.grantKind], who.issuer) &&
+          roleOf(scopes[r.kind], r.role) !== undefined &&
+          r.expiresAt > now
+        );
+      });
     },
   };
   return methods;
