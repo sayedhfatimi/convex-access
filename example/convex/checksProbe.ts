@@ -85,6 +85,12 @@ export const permissionsAny = internalQuery({
   },
 });
 
+/** `myGrants` with any kind, or none. */
+export const myGrantsAny = internalQuery({
+  args: { kind: v.optional(v.string()) },
+  handler: async (ctx, { kind }) => await loose(access).myGrants(ctx, kind),
+});
+
 /** `caller(ctx)` from either instance. */
 export const callerOf = internalQuery({
   args: { byUser: v.optional(v.boolean()) },

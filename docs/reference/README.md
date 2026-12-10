@@ -48,6 +48,7 @@ Each method of `Access` takes a Convex `ctx` as its first argument, except `scop
 | `listGrants`                       | query, mutation or action |
 | `listAudit`                        | query, mutation or action |
 | `myScopes`                         | query, mutation or action |
+| `myGrants`                         | query, mutation or action |
 | `SystemAccess.createScope`         | mutation or action        |
 | `SystemAccess.assign`              | mutation or action        |
 | `SystemAccess.revoke`              | mutation or action        |
@@ -97,7 +98,7 @@ Each entry is a heading with the bare public name, such as `require`, `SystemAcc
 - [Access client](access-client.md): `defineAccess`, `Access`, `AccessConfig`, `component`, `policy`, `scope` and `caller`.
 - [Policy](policy.md): `definePolicy`, `Policy`, `ScopeKindDef`, `RoleDef`, `GrantKindDef` and the type helpers.
 - [Checks](checks.md): `require`, `can`, `permissions`, `verifiedCaller`, `withCaller` and their types.
-- [Members](members.md): `createScope`, `assign`, `revoke`, `suspend`, `resume`, `leave`, `transferOwnership`, `listMembers` and `myScopes`.
+- [Members](members.md): `createScope`, `assign`, `revoke`, `suspend`, `resume`, `leave`, `transferOwnership`, `listMembers`, `myScopes` and `myGrants`.
 - [Invitations](invitations.md): `invite`, `peekInvitation`, `acceptInvitation`, `revokeInvitation` and `listInvitations`.
 - [Grants](grants.md): `openGrant`, `closeGrant`, `noteGrantSession` and `listGrants`.
 - [Audit](audit.md): `listAudit`, `AuditEntry`, `AuditAction` and `Actor`.

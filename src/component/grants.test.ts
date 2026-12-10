@@ -240,6 +240,95 @@ describe("grants", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 
+  test("ofSubject returns the subject's open grants, with suspended from their membership", async () => {
+    const t = await setup();
+    await t.mutation(api.scopes.create, {
+      kind: "team",
+      scopeId: "red",
+      actor: sys,
+    });
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "viewer",
+      actor: sys,
+    });
+    await t.mutation(api.members.suspend, {
+      ...org,
+      subject: "bob",
+      actor: sys,
+    });
+    const expiresAt = Date.now() + 60_000;
+    const inOrg = await t.mutation(
+      api.grants.open,
+      grantArgs({ visibility: "hidden", expiresAt }),
+    );
+    const inTeam = await t.mutation(
+      api.grants.open,
+      grantArgs({ kind: "team", scopeId: "red", expiresAt }),
+    );
+    const closed = await t.mutation(api.grants.open, grantArgs());
+    await t.mutation(api.grants.close, { grantId: closed, actor: sys });
+    await t.mutation(api.grants.open, grantArgs({ subject: "carol" }));
+
+    const mine = await t.query(api.grants.ofSubject, { subject: "bob" });
+    expect(mine).toEqual([
+      {
+        grantId: inOrg,
+        kind: "org",
+        scopeId: "acme",
+        role: "support",
+        grantKind: "support",
+        reason: "ticket 42",
+        expiresAt,
+        suspended: true,
+      },
+      {
+        grantId: inTeam,
+        kind: "team",
+        scopeId: "red",
+        role: "support",
+        grantKind: "support",
+        reason: "ticket 42",
+        expiresAt,
+        suspended: false,
+      },
+    ]);
+    const teams = await t.query(api.grants.ofSubject, {
+      subject: "bob",
+      kind: "team",
+    });
+    expect(teams.map((g) => g.grantId)).toEqual([inTeam]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+
+  test("ofSubject finds an open grant behind more than 200 closed ones", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("grants", {
+          ...org,
+          subject: "bob",
+          role: "support",
+          grantKind: "support",
+          reason: "old",
+          visibility: "visible",
+          openedBy: sys,
+          openedAt: 1,
+          expiresAt: 2,
+          closedAt: 3,
+          closedBy: sys,
+          closeReason: "expired",
+          sessionKeys: [],
+        });
+      }
+    });
+    const openId = await t.mutation(api.grants.open, grantArgs());
+    const mine = await t.query(api.grants.ofSubject, { subject: "bob" });
+    expect(mine.map((g) => g.grantId)).toEqual([openId]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+
   test("markSession refuses an expired grant whose expiry job has not run", async () => {
     const t = await setup();
     const expiresAt = Date.now() + 60_000;

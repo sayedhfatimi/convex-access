@@ -195,3 +195,59 @@ export const list = query({
       .map(toGrant);
   },
 });
+
+/**
+ * The subject's open grants (closed ones never appear), across every scope or
+ * in one kind, at most 200, each with whether the subject's membership in
+ * that scope is suspended. Expiry is left to the caller: a grant past its
+ * `expiresAt` stays open until its expiry job runs.
+ */
+export const ofSubject = query({
+  args: { subject: v.string(), kind: v.optional(v.string()) },
+  returns: v.array(
+    v.object({
+      grantId: v.id("grants"),
+      kind: v.string(),
+      scopeId: v.string(),
+      role: v.string(),
+      grantKind: v.string(),
+      reason: v.string(),
+      expiresAt: v.number(),
+      suspended: v.boolean(),
+    }),
+  ),
+  handler: async (ctx, { subject, kind }) => {
+    // The index puts open rows first, so closed grants never crowd them out.
+    const rows = await ctx.db
+      .query("grants")
+      .withIndex("by_subject_open", (q) =>
+        kind === undefined
+          ? q.eq("subject", subject).eq("closedAt", undefined)
+          : q.eq("subject", subject).eq("closedAt", undefined).eq("kind", kind),
+      )
+      .take(LIST_LIMIT);
+    return await Promise.all(
+      rows.map(async (g) => {
+        const membership = await ctx.db
+          .query("memberships")
+          .withIndex("by_scope_subject", (q) =>
+            q
+              .eq("kind", g.kind)
+              .eq("scopeId", g.scopeId)
+              .eq("subject", subject),
+          )
+          .unique();
+        return {
+          grantId: g._id,
+          kind: g.kind,
+          scopeId: g.scopeId,
+          role: g.role,
+          grantKind: g.grantKind,
+          reason: g.reason,
+          expiresAt: g.expiresAt,
+          suspended: membership?.suspendedAt !== undefined,
+        };
+      }),
+    );
+  },
+});
