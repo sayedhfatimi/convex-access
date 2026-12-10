@@ -63,7 +63,7 @@ export const acceptInvitation = mutation({
 
 Accepting gives the invited role. If the invitee is already a member with a lower role, it replaces it; a higher role is kept. A suspended member is refused (resume them first). The caller's issuer must be one the scope kind accepts, or, for a grant invitation, one the grant kind accepts.
 
-The invitee is the one who accepts, so the membership's `grantedBy` and the grant's `openedBy` name the invitee. The membership or grant also carries the invitation's `invitationId`, so you can show "via invitation" and find who sent it with `listInvitations`. A later `assign` replaces `grantedBy` and removes the link. The link is left out when the invitation's creator acted through a grant the owner can't see (`hidden`, or `afterClose` while it is open), because an id the owner's `listInvitations` doesn't return would tell them that hidden activity happened.
+The invitee is the one who accepts, so the membership's `grantedBy` and the grant's `openedBy` name the invitee. The membership or grant also carries the invitation's `invitationId`, so you can show "via invitation" and find who sent it with `listInvitations`. A later `assign` replaces `grantedBy` and removes the link. `redactEmail` erases invitations but leaves the access they gave, so a link can point at an invitation that no longer exists: treat a missing invitation as "via an invitation, details erased". The link is left out when the invitation's creator acted through a grant the owner can't see (`hidden`, or `afterClose` while it is open), because an id the owner's `listInvitations` doesn't return would tell them that hidden activity happened.
 
 ## Three ways to bind
 

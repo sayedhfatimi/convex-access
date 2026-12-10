@@ -129,7 +129,7 @@ The scope's grants, newest first, at most 200. It works from a query, mutation o
 export type Grant = FunctionReturnType<ComponentApi["grants"]["list"]>[number];
 ```
 
-A grant as [`listGrants`](#listgrants) returns it: `grantId`, `kind`, `scopeId`, `subject`, `role`, `grantKind`, `reason`, `visibility`, `openedBy` (an [`Actor`](audit.md#actor)), `openedAt`, `expiresAt`, `sessionKeys` (the sessions [`noteGrantSession`](#notegrantsession) recorded, at most the last 100), `invitationId` when an accepted invitation opened it, and once closed `closedAt`, `closedBy` and `closeReason` (`"revoked"`, `"expired"`, `"scopeDeleted"` or `"redacted"`).
+A grant as [`listGrants`](#listgrants) returns it: `grantId`, `kind`, `scopeId`, `subject`, `role`, `grantKind`, `reason`, `visibility`, `openedBy` (an [`Actor`](audit.md#actor)), `openedAt`, `expiresAt`, `sessionKeys` (the sessions [`noteGrantSession`](#notegrantsession) recorded, at most the last 100), `invitationId` when an accepted invitation opened it (the invitation may since have been erased by `redactEmail`), and once closed `closedAt`, `closedBy` and `closeReason` (`"revoked"`, `"expired"`, `"scopeDeleted"` or `"redacted"`).
 
 ## `GrantOptions`
 
