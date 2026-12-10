@@ -1,4 +1,7 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 import { accessError } from "../shared/errors.js";
 import { vActor } from "../shared/validators.js";
@@ -106,6 +109,7 @@ export const list = query({
     scopeId: v.string(),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(vMember),
   handler: async (ctx, { kind, scopeId, paginationOpts }) => {
     const page = await ctx.db
       .query("memberships")

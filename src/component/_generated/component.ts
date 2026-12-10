@@ -492,7 +492,29 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           };
           scopeId: string;
         },
-        any,
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            createdAt: number;
+            grantedBy:
+              | { issuer: string; role?: string; subject: string; type: "user" }
+              | {
+                  issuer: string;
+                  platformRole: string;
+                  subject: string;
+                  type: "reach";
+                }
+              | { name: string; type: "system" };
+            isOwner: boolean;
+            role: string;
+            subject: string;
+            suspended: boolean;
+            updatedAt: number;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        },
         Name
       >;
       ofSubject: FunctionReference<
