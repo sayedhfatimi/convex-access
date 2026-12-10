@@ -62,6 +62,12 @@ export type GrantKindDef = {
   /** Issuers a grant of this kind accepts; default the scope kind's. */
   issuers?: readonly string[];
   maxDurationMs: number;
+  /**
+   * Default `true`. `false`: a grant of this kind gives no authority to hand
+   * out access (assign, resume, invite, openGrant); removing access and
+   * ordinary checks are unaffected.
+   */
+  delegate?: boolean;
 };
 
 export type Policy = {

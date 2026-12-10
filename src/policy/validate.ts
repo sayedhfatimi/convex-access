@@ -149,6 +149,11 @@ export function validatePolicy<P extends Policy>(policy: P): P {
       if (grant.issuers !== undefined && grant.issuers.length === 0) {
         fail(`${where} lists no issuers; omit issuers to use the scope kind's`);
       }
+      if (grant.delegate !== undefined && typeof grant.delegate !== "boolean") {
+        fail(
+          `${where}: delegate must be true or false, got ${JSON.stringify(grant.delegate)}`,
+        );
+      }
       grants[name] =
         grant.issuers === undefined
           ? { ...grant }

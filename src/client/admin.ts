@@ -505,6 +505,10 @@ const passes = (d: Decision | "reverify"): d is Decision =>
  * returns the actor and the ceiling, both from that decision. Reach counts
  * only when no membership, grant or baseline passes, so the actor and the
  * rank always describe the same source.
+ *
+ * `handOut`: the change hands out access (assign, resume, invite,
+ * openGrant), so the caller's grants of `delegate: false` kinds are left out
+ * of the decision: they can't pass it, set the ceiling or be stamped.
  */
 async function acting(
   ctx: RunQueryCtx,
@@ -512,10 +516,12 @@ async function acting(
   whoOrNull: Caller | null,
   given: ScopeRef,
   key: keyof AdminPermissions,
+  { handOut = false }: { handOut?: boolean } = {},
 ): Promise<Acting> {
   const who = requireCaller(whoOrNull);
   const { scope, kindDef } = resolveScope(core.compiled, given);
-  const input = await gather(ctx, core.component, core.compiled, scope, who);
+  const gathered = await gather(ctx, core.component, core.compiled, scope, who);
+  const input = handOut ? delegating(core.compiled, gathered) : gathered;
   const check: Check = { permission: adminPermission(kindDef, key) };
   const opts = { grantIssuers: core.compiled.grantIssuers.get(scope.kind) };
   // `evaluate` reports reach only when no own source passes.
@@ -532,6 +538,21 @@ async function acting(
         ? { actingGrantIds: [decision.grantId] }
         : {},
   };
+}
+
+/** The input without the caller's grants of kinds declared `delegate: false`. */
+function delegating(compiled: Compiled, input: EvaluateInput): EvaluateInput {
+  const kinds = compiled.policy.grants ?? {};
+  const lookup = input.lookup;
+  if (!lookup) return input;
+  const grants = lookup.grants.filter(
+    (g) =>
+      !(
+        Object.hasOwn(kinds, g.grantKind) &&
+        kinds[g.grantKind]?.delegate === false
+      ),
+  );
+  return { ...input, lookup: { ...lookup, grants } };
 }
 
 function refuseSelf(a: Acting, subject: string) {
@@ -690,7 +711,9 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
     },
 
     async assign(ctx: M, scope: ScopeRef, subject: string, role: string, opts) {
-      const a = await acting(ctx, core, await whoOf(ctx), scope, "manage");
+      const a = await acting(ctx, core, await whoOf(ctx), scope, "manage", {
+        handOut: true,
+      });
       refuseSelf(a, subject);
       assertRole(a.kindDef, role);
       withinCeiling(a, role, await memberOf(ctx, core, a.scope, subject));
@@ -729,7 +752,9 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
     },
 
     async resume(ctx: M, scope: ScopeRef, subject: string, opts) {
-      const a = await acting(ctx, core, await whoOf(ctx), scope, "manage");
+      const a = await acting(ctx, core, await whoOf(ctx), scope, "manage", {
+        handOut: true,
+      });
       await existingTarget(ctx, core, a, subject);
       return await ctx.runMutation(component.members.resume, {
         ...ref(a.scope),
@@ -795,7 +820,9 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
 
     async invite(ctx: M, scope: ScopeRef, opts) {
       const who = await whoOf(ctx);
-      const a = await acting(ctx, core, who, scope, "invite");
+      const a = await acting(ctx, core, who, scope, "invite", {
+        handOut: true,
+      });
       const role: string = opts?.role;
       assertRole(a.kindDef, role);
       withinCeiling(a, role);
@@ -803,7 +830,7 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       let grant: ReturnType<typeof grantSpec> | undefined;
       let g: Acting | undefined;
       if (opts.grant) {
-        g = await acting(ctx, core, who, a.scope, "grants");
+        g = await acting(ctx, core, who, a.scope, "grants", { handOut: true });
         withinCeiling(g, role);
         grant = grantSpec(compiled, opts.grant);
       }
@@ -902,7 +929,9 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
     },
 
     async openGrant(ctx: M, scope: ScopeRef, opts) {
-      const a = await acting(ctx, core, await whoOf(ctx), scope, "grants");
+      const a = await acting(ctx, core, await whoOf(ctx), scope, "grants", {
+        handOut: true,
+      });
       refuseSelf(a, opts?.subject);
       const role: string = opts.role;
       assertRole(a.kindDef, role);

@@ -42,7 +42,7 @@ export const closeGrant = mutation({
 });
 ```
 
-A grant ends, but what its holder did with it may not. A grant whose role holds `members.manage` or `members.invite` lets its holder create memberships, and those outlive the grant: a support engineer could invite a colleague, or themselves under another sign-in, and keep access after the grant closes. Give grant kinds roles without the member permissions unless you mean that.
+A grant ends, but what its holder did with it may not. A grant whose role holds `members.manage` or `members.invite` lets its holder create memberships, and those outlive the grant: a support engineer could invite a colleague, or themselves under another sign-in, and keep access after the grant closes. Give grant kinds roles without the member permissions unless you mean that, or declare the grant kind `delegate: false` (below).
 
 Break-glass is usually opened by your own staff tooling, through the system path, with the incident as the reason:
 
@@ -61,6 +61,14 @@ export const openBreakglass = internalMutation({
       }),
 });
 ```
+
+## Grants that can't hand out access
+
+A temporary admin can still hand out lasting access. Acting under the grant alone, they invite or assign a second account of their own as a lasting admin, and that account assigns them back once the grant closes. The component can't tell a second account from a colleague, so refusing self-assignment doesn't stop it.
+
+Declare the grant kind `delegate: false` to close that. A grant of such a kind gives no authority to hand out access: `assign` (demotion included), `resume`, `invite` (and the grants check an invitation carrying a grant makes) and `openGrant` are decided as if the caller didn't hold it. A caller whose only passing source is that grant gets `FORBIDDEN`. A caller who also passes through a membership, the owner flag, a baseline or another grant goes ahead, acting as that source: the ceiling and the audit entry come from it, so the grant can't raise what they may give either. Staff reach still applies, and the change is made as a reach actor.
+
+Everything else is unchanged. The grant still gives its role's permissions to `require`, `can` and `permissions`, and its holder may still remove access: `revoke`, `suspend`, `revokeInvitation` and `closeGrant` work through it, as do the lists. The system path is unaffected, and `transferOwnership` needs the owner flag, which no grant gives. The flag is opt-in: a grant kind without it delegates as before.
 
 ## Visibility
 

@@ -1567,3 +1567,229 @@ describe("actor and view rules beyond the example policy", () => {
     expect(seen.map((g) => g.grantKind)).toEqual([]);
   });
 });
+
+/**
+ * A policy with a grant kind that can't hand out access (`delegate: false`)
+ * beside one that can, and staff reach into the same kind.
+ */
+const deleg = defineAccess(components.access, {
+  adapter: clerk(),
+  scopes: {
+    platform: {
+      issuers: [ONE],
+      singleton: true,
+      permissions: ["tickets.read"],
+      roles: {
+        ops: {
+          rank: 1,
+          can: ["tickets.read"],
+          reach: { desk: ["members.manage", "members.invite", "grants.open"] },
+        },
+      },
+    },
+    desk: {
+      issuers: [ONE],
+      permissions: [
+        "members.manage",
+        "members.invite",
+        "grants.open",
+        "docs.read",
+      ],
+      roles: {
+        admin: {
+          rank: 4,
+          can: ["members.manage", "members.invite", "grants.open", "docs.read"],
+        },
+        // Mid-rank, and itself holds every admin permission.
+        lead: {
+          rank: 2,
+          can: ["members.manage", "members.invite", "grants.open", "docs.read"],
+        },
+        // Invites, but holds no grants permission of its own.
+        host: { rank: 2, can: ["members.invite", "docs.read"] },
+        viewer: { rank: 1, can: ["docs.read"] },
+      },
+    },
+  },
+  grants: {
+    temp: { maxDurationMs: HOUR, delegate: false },
+    help: { maxDurationMs: HOUR },
+  },
+});
+
+describe("grant kinds with delegate: false", () => {
+  async function world() {
+    const w = setup();
+    const { t, component, seed } = w;
+    await seed.scope("desk", "d1");
+    await seed.member("desk", "d1", "mem", "lead");
+    await seed.member("desk", "d1", "sus", "viewer");
+    await t.mutation(component.members.suspend, {
+      kind: "desk",
+      scopeId: "d1",
+      subject: "sus",
+      actor: SYSTEM,
+    });
+    const grant = (subject: string, grantKind: string, role = "admin") =>
+      t.mutation(component.grants.open, {
+        kind: "desk",
+        scopeId: "d1",
+        subject,
+        role,
+        grantKind,
+        reason: "cover",
+        visibility: "visible",
+        expiresAt: Date.now() + HOUR,
+        actor: SYSTEM,
+      });
+    const as = (subject: string) => t.withIdentity({ issuer: ONE, subject });
+    return { ...w, grant, as, desk: deleg.scope("desk", "d1") };
+  }
+  const grantOpts = (subject: string) => ({
+    subject,
+    role: "viewer" as const,
+    kind: "help" as const,
+    reason: "cover",
+    durationMs: HOUR,
+  });
+
+  test("a non-delegating grant alone hands out nothing", async () => {
+    const { grant, as, desk } = await world();
+    await grant("tia", "temp");
+    const tia = as("tia");
+    for (const call of [
+      tia.run((ctx) => deleg.assign(ctx, desk, "new", "viewer")),
+      // Demotion is handing out a role too.
+      tia.run((ctx) => deleg.assign(ctx, desk, "mem", "viewer")),
+      tia.run((ctx) => deleg.resume(ctx, desk, "sus")),
+      tia.run((ctx) =>
+        deleg.invite(ctx, desk, { target: "x@example.com", role: "viewer" }),
+      ),
+      tia.run((ctx) => deleg.openGrant(ctx, desk, grantOpts("gil"))),
+    ]) {
+      expect(await codeOf(call)).toBe("FORBIDDEN");
+    }
+    // It still gives its role's permissions to ordinary checks.
+    expect(await tia.run((ctx) => deleg.can(ctx, desk, "members.manage"))).toBe(
+      true,
+    );
+  });
+
+  test("a non-delegating grant still removes access", async () => {
+    const { t, member, grant, as, desk } = await world();
+    await grant("tia", "temp");
+    const other = await grant("gil", "help", "viewer");
+    const { invitationId } = await t.run((ctx) =>
+      deleg
+        .asSystem("seed", "test fixture")
+        .invite(ctx, desk, { target: "x@example.com", role: "viewer" }),
+    );
+    const tia = as("tia");
+    await tia.run((ctx) => deleg.suspend(ctx, desk, "mem"));
+    expect(await member("desk", "d1", "mem")).toMatchObject({
+      suspended: true,
+    });
+    await tia.run((ctx) => deleg.revoke(ctx, desk, "sus"));
+    expect(await member("desk", "d1", "sus")).toBeNull();
+    await tia.run((ctx) => deleg.revokeInvitation(ctx, desk, invitationId));
+    await tia.run((ctx) => deleg.closeGrant(ctx, desk, other));
+  });
+
+  test("with a membership too, the membership acts and sets the ceiling", async () => {
+    const { seed, grant, as, desk, member, audit } = await world();
+    await grant("mem", "temp");
+    const mem = as("mem");
+    // The lead membership (rank 2) passes; the admin grant (4) doesn't lend its rank.
+    await mem.run((ctx) => deleg.assign(ctx, desk, "new", "viewer"));
+    const entry = (await audit("desk", "d1")).find((e) => e.subject === "new");
+    expect(entry?.actor).toMatchObject({ subject: "mem", role: "lead" });
+    expect(entry).not.toHaveProperty("actingGrantId");
+    expect(
+      await codeOf(mem.run((ctx) => deleg.assign(ctx, desk, "x", "admin"))),
+    ).toBe("FORBIDDEN");
+    await mem.run((ctx) => deleg.resume(ctx, desk, "sus"));
+    expect(await member("desk", "d1", "sus")).toMatchObject({
+      suspended: false,
+    });
+    await mem.run((ctx) =>
+      deleg.invite(ctx, desk, { target: "x@example.com", role: "lead" }),
+    );
+    expect(
+      await codeOf(
+        mem.run((ctx) =>
+          deleg.invite(ctx, desk, { target: "y@example.com", role: "admin" }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    // The grant decision of an invitation carrying a grant is filtered too.
+    expect(
+      await codeOf(
+        mem.run((ctx) =>
+          deleg.invite(ctx, desk, {
+            target: "z@example.com",
+            role: "admin",
+            grant: { kind: "help", reason: "cover", durationMs: HOUR },
+          }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    await mem.run((ctx) =>
+      deleg.invite(ctx, desk, {
+        target: "z@example.com",
+        role: "lead",
+        grant: { kind: "help", reason: "cover", durationMs: HOUR },
+      }),
+    );
+    await mem.run((ctx) => deleg.openGrant(ctx, desk, grantOpts("gil")));
+    // An invitation carrying a grant also needs the grants decision, which a
+    // host passes only through the non-delegating grant.
+    await seed.member("desk", "d1", "hos", "host");
+    await grant("hos", "temp");
+    const hos = as("hos");
+    await hos.run((ctx) =>
+      deleg.invite(ctx, desk, { target: "h@example.com", role: "viewer" }),
+    );
+    expect(
+      await codeOf(
+        hos.run((ctx) =>
+          deleg.invite(ctx, desk, {
+            target: "h2@example.com",
+            role: "viewer",
+            grant: { kind: "help", reason: "cover", durationMs: HOUR },
+          }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await codeOf(
+        mem.run((ctx) =>
+          deleg.openGrant(ctx, desk, { ...grantOpts("hal"), role: "admin" }),
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("a grant kind without the flag still hands out access", async () => {
+    const { grant, as, desk, member } = await world();
+    await grant("hal", "help");
+    const hal = as("hal");
+    await hal.run((ctx) => deleg.assign(ctx, desk, "new", "admin"));
+    expect(await member("desk", "d1", "new")).toMatchObject({ role: "admin" });
+    await hal.run((ctx) => deleg.openGrant(ctx, desk, grantOpts("gil")));
+  });
+
+  test("staff with reach still pass as reach when their grant is filtered out", async () => {
+    const { seed, grant, as, desk, audit } = await world();
+    await seed.scope("platform", "default");
+    await seed.member("platform", "default", "pat", "ops");
+    await grant("pat", "temp");
+    await as("pat").run((ctx) => deleg.assign(ctx, desk, "new", "admin"));
+    const entry = (await audit("desk", "d1")).find((e) => e.subject === "new");
+    expect(entry?.actor).toEqual({
+      type: "reach",
+      subject: "pat",
+      issuer: ONE,
+      platformRole: "ops",
+    });
+  });
+});
