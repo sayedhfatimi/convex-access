@@ -24,6 +24,8 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     suspendedAt: v.optional(v.number()),
+    /** The invitation that gave this membership its current role, when one did. */
+    invitationId: v.optional(v.id("invitations")),
   })
     .index("by_granted_by", ["grantedBySubject"])
     .index("by_scope_subject", ["kind", "scopeId", "subject"])
@@ -58,6 +60,8 @@ export default defineSchema({
     ),
     sessionKeys: v.array(v.string()),
     expiryJob: v.optional(v.id("_scheduled_functions")),
+    /** The invitation whose acceptance opened this grant, when one did. */
+    invitationId: v.optional(v.id("invitations")),
   })
     .index("by_scope_subject_open", ["kind", "scopeId", "subject", "closedAt"])
     .index("by_scope_open", ["kind", "scopeId", "closedAt"])

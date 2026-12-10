@@ -25,6 +25,8 @@ export type OpenGrantArgs = {
   actor: Actor;
   /** Audit `invitationId` when the grant comes from an accepted invitation. */
   invitationId?: Id<"invitations">;
+  /** The invitation to link on the grant row; left out when the owner may not learn of it. */
+  link?: Id<"invitations">;
   /** App-supplied metadata for the audit entry. */
   metadata?: unknown;
   /** The grant the actor acted through, stamped on the entry. */
@@ -60,6 +62,7 @@ export async function openGrant(
     openedAt: now,
     expiresAt: args.expiresAt,
     sessionKeys: [],
+    invitationId: args.link,
   });
   const expiryJob = await ctx.scheduler.runAt(
     args.expiresAt,

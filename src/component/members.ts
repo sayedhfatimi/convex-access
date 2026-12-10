@@ -20,6 +20,7 @@ const vMember = v.object({
   grantedBy: vActor,
   createdAt: v.number(),
   updatedAt: v.number(),
+  invitationId: v.optional(v.id("invitations")),
 });
 
 const toMember = (m: Doc<"memberships">) => ({
@@ -30,6 +31,7 @@ const toMember = (m: Doc<"memberships">) => ({
   grantedBy: m.grantedBy,
   createdAt: m.createdAt,
   updatedAt: m.updatedAt,
+  invitationId: m.invitationId,
 });
 
 async function requireMember(

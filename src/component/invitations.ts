@@ -255,6 +255,14 @@ export const accept = mutation({
         : { grantId: inv.actingGrantId, visibility: inv.actingGrantVisibility },
       await actingGrant(ctx, args.actingGrantIds),
     ]);
+    // Link the invitation on the access it creates, unless its creator acted
+    // through a grant the owner can't see: an id their `list` never returns
+    // would tell them that hidden activity happened.
+    const link =
+      inv.actingGrantVisibility === undefined ||
+      inv.actingGrantVisibility === "visible"
+        ? inv._id
+        : undefined;
     const base = {
       kind,
       scopeId,
@@ -262,6 +270,7 @@ export const accept = mutation({
       role: inv.role,
       actor: args.actor,
       invitationId: inv._id,
+      link,
       reason: args.reason,
       metadata: args.metadata,
       acting,
@@ -307,6 +316,7 @@ export const accept = mutation({
         expiresAt: now + inv.grant.durationMs,
         actor: args.actor,
         invitationId: inv._id,
+        link,
         metadata: args.metadata,
         acting,
       });

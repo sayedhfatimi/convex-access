@@ -149,6 +149,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           expiresAt: number;
           grantId: string;
           grantKind: string;
+          invitationId?: string;
           kind: string;
           openedAt: number;
           openedBy:
@@ -193,6 +194,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           expiresAt: number;
           grantId: string;
           grantKind: string;
+          invitationId?: string;
           kind: string;
           openedAt: number;
           openedBy:
@@ -464,6 +466,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                 type: "reach";
               }
             | { name: string; type: "system" };
+          invitationId?: string;
           isOwner: boolean;
           role: string;
           subject: string;
@@ -522,6 +525,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   type: "reach";
                 }
               | { name: string; type: "system" };
+            invitationId?: string;
             isOwner: boolean;
             role: string;
             subject: string;

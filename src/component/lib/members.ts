@@ -30,6 +30,11 @@ type Target = {
   actor: Actor;
   reason?: string;
   invitationId?: Doc<"audit">["invitationId"];
+  /**
+   * The invitation to link on the row (follows `grantedBy`: an `assign` without
+   * one clears it). Left out when the owner may not learn of the invitation.
+   */
+  link?: Doc<"memberships">["invitationId"];
   /** App-supplied metadata for the audit entry. */
   metadata?: unknown;
   /** The grant the actor acted through, stamped on the entry. */
@@ -49,6 +54,7 @@ export async function insertMember(ctx: MutationCtx, a: Target) {
     grantedBySubject: actorSubjectOf(a.actor),
     createdAt: now,
     updatedAt: now,
+    invitationId: a.link,
   });
   await writeAudit(
     ctx,
@@ -80,6 +86,8 @@ export async function changeMemberRole(
     role: a.role,
     grantedBy: a.actor,
     grantedBySubject: actorSubjectOf(a.actor),
+    // undefined removes a link left by an earlier invitation
+    invitationId: a.link,
     updatedAt: Date.now(),
   });
   await writeAudit(
