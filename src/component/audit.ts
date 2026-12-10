@@ -109,8 +109,9 @@ export const redactSubject = mutation({
   handler: async (ctx, { subject, actor, reason, metadata }) => {
     const owned = await ctx.db
       .query("memberships")
-      .withIndex("by_subject", (q) => q.eq("subject", subject))
-      .filter((q) => q.eq(q.field("isOwner"), true))
+      .withIndex("by_subject_owner", (q) =>
+        q.eq("subject", subject).eq("isOwner", true),
+      )
       .collect();
     if (owned.length > 0) {
       const scopes = owned.map((m) => `${m.kind}/${m.scopeId}`).join(", ");
