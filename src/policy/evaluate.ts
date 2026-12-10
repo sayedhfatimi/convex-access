@@ -69,7 +69,15 @@ type Source = {
   /** Concrete permission names this source grants. */
   permissions: readonly string[];
   grantId?: string;
+  /** The grant's expiry, when `via` is `"grant"`. */
+  expiresAt?: number;
 };
+
+/**
+ * What `holdings` returns: a `Decision`, plus the expiry of the reported
+ * grant when `via` is `"grant"`. `evaluate` never sets `expiresAt`.
+ */
+export type Holding = Decision & { expiresAt?: number };
 
 const DENIED: Decision = {
   allowed: false,
@@ -161,6 +169,7 @@ function sources(input: EvaluateInput, opts?: EvaluateOptions): Source[] {
         isOwner: false,
         permissions: granted(kind, role.can, false),
         grantId: grant.grantId,
+        expiresAt: grant.expiresAt,
       });
     }
   }
@@ -227,6 +236,20 @@ export function isFresh(
   return now - verifiedAt <= freshWithin;
 }
 
+/**
+ * Among the caller's own sources (membership, grant, baseline) the highest
+ * rank, ties broken in report order (then lookup order among grants); reach
+ * only when there is no own source.
+ */
+function best(candidates: Source[]): Source | undefined {
+  const own = candidates.filter((s) => s.via !== "reach");
+  let winner: Source | undefined;
+  for (const s of own.length > 0 ? own : candidates) {
+    if (!winner || s.rank > winner.rank) winner = s;
+  }
+  return winner;
+}
+
 function decide(winner: Source, held: Source[], rank: number): Decision {
   const patterns = [...new Set(held.flatMap((s) => s.permissions))];
   return {
@@ -275,15 +298,8 @@ export function evaluate(
   }
 
   const held = sources(input, opts);
-  const passing = held.filter(passes);
-  // The reported source is the one that sets the ceiling: among the caller's
-  // own sources (membership, grant, baseline) the highest rank, ties broken
-  // by that order; reach only when no own source passes.
-  const own = passing.filter((s) => s.via !== "reach");
-  let winner: Source | undefined;
-  for (const s of own.length > 0 ? own : passing) {
-    if (!winner || s.rank > winner.rank) winner = s;
-  }
+  // The reported source is the one that sets the ceiling.
+  const winner = best(held.filter(passes));
   if (!winner) return denied();
 
   if (
@@ -298,8 +314,11 @@ export function evaluate(
 }
 
 /**
- * The caller's standing in the scope with no particular check: the first
- * source in report order and every permission held. For `permissions()`.
+ * The caller's standing in the scope with no particular check, for
+ * `permissions()`: every permission held, and the source `evaluate` would
+ * report if every source passed (the highest-ranked own source, ties broken
+ * in report order; reach only when there is no own source), with the grant's
+ * `expiresAt` when that source is a grant.
  *
  * Its `rank` is the best rank over every held source and is informational,
  * for display only: never use it for the assignment ceiling. Ceilings use the
@@ -308,12 +327,14 @@ export function evaluate(
 export function holdings(
   input: EvaluateInput,
   opts?: Pick<EvaluateOptions, "grantIssuers">,
-): Decision {
+): Holding {
   const held = sources(input, opts);
-  const first = held[0];
-  return first
-    ? decide(first, held, Math.max(...held.map((s) => s.rank)))
-    : denied();
+  const winner = best(held);
+  if (!winner) return denied();
+  const decision = decide(winner, held, Math.max(...held.map((s) => s.rank)));
+  return winner.expiresAt === undefined
+    ? decision
+    : { ...decision, expiresAt: winner.expiresAt };
 }
 
 /**

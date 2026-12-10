@@ -210,6 +210,46 @@ describe("access checks", () => {
     );
   });
 
+  test("permissions reports a higher grant over a lower membership, with its expiry", async () => {
+    const { t, component, seed } = setup();
+    await seed.scope("org", "acme", { subject: "alice", role: "admin" });
+    await seed.member("org", "acme", "vic", "viewer");
+    const expiresAt = Date.now() + 3_600_000;
+    const grantId = await t.mutation(component.grants.open, {
+      kind: "org",
+      scopeId: "acme",
+      subject: "vic",
+      role: "admin",
+      grantKind: "breakglass",
+      reason: "incident 7",
+      visibility: "afterClose",
+      expiresAt,
+      actor: SYSTEM,
+    });
+    const vic = t.withIdentity({ issuer: CUSTOMER, subject: "vic" });
+    const held = await vic.query(internal.checksProbe.permissionsAny, {
+      kind: "org",
+      scopeId: "acme",
+    });
+    expect(held).toMatchObject({
+      role: "admin",
+      isOwner: false,
+      via: "grant",
+      grantId,
+      expiresAt,
+    });
+    expect(held?.patterns).toContain("members.manage");
+
+    // The owner still reports the membership, with no expiry.
+    const alice = t.withIdentity({ issuer: CUSTOMER, subject: "alice" });
+    const owner = await alice.query(internal.checksProbe.permissionsAny, {
+      kind: "org",
+      scopeId: "acme",
+    });
+    expect(owner).toMatchObject({ via: "membership", isOwner: true });
+    expect(owner).not.toHaveProperty("expiresAt");
+  });
+
   test('grant access reports via "grant" and its grantId', async () => {
     const { t, component, seed } = setup();
     await seed.scope("org", "acme", { subject: "alice", role: "admin" });

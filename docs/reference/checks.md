@@ -144,6 +144,8 @@ export type Permissions = {
   isOwner: boolean;
   via: Via;
   grantId?: string;
+  /** When `via` is `"grant"`, when that grant expires (ms since epoch). */
+  expiresAt?: number;
   /** Every permission held, as concrete names from the kind's vocabulary. */
   patterns: string[];
 };
@@ -151,7 +153,8 @@ export type Permissions = {
 
 The caller's standing in a scope, from [`permissions`](#permissions).
 
-- `role`, `isOwner`, `via` and `grantId`: as in [`CheckResult`](#checkresult), for the caller's best source.
+- `role`, `isOwner`, `via` and `grantId`: as in [`CheckResult`](#checkresult), for the caller's best source: the highest-ranked of their own sources (membership, grant, baseline), ties in that order, or reach when they hold no own source. A member who also holds a higher-ranked grant sees the grant.
+- `expiresAt`: when `via` is `"grant"`, when that grant expires, in ms since the epoch. Use it to show a countdown.
 - `patterns`: every permission held, across all sources, as concrete names from the kind's vocabulary (wildcards expanded, owner-only names only for the owner).
 
 ## `Via`
