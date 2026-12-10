@@ -562,15 +562,32 @@ describe("links into the API reference", () => {
 const LABEL = /^\*\*([A-Z][a-z]+(?: [a-z]+)*):\*\*/;
 /**
  * `$param`: the site turns a list item opening like this into a row. A
- * default's text may hold no markup before its closing code span (the site's
- * `[^.:<]`): here no `[`, `*` or `_`, so a link or emphasis there fails.
+ * default's text may hold no tag before its closing code span (the site's
+ * `[^.:<]`): here no `[` (a link) or `<` (an autolink or inline HTML), and
+ * no emphasis, which `EMPHASIS` checks.
  */
 const PARAM =
-  /^`([^`]+)` \(((?:[^()\n]|\([^()\n]*\))*?)\)(\.|:|, required\.|, required:|, optional\.|, optional:|, required inside the object:|, required by the signature\.|, default (?:[^.:`[*_]|\.[0-9])*(?:`[^`]*`)?[.:])/;
+  /^`([^`]+)` \(((?:[^()\n]|\([^()\n]*\))*?)\)(\.|:|, required\.|, required:|, optional\.|, optional:|, required inside the object:|, required by the signature\.|, default (?:[^.:`[<]|\.[0-9])*(?:`[^`]*`)?[.:])/;
 /** `$def`: the site turns a list item opening like this into a definition row. */
 const DEF = /^((?:`[^`]*`\s*)+): /;
 
+/**
+ * Emphasis Goldmark makes of a `*` or `_` pair; a lone one, or an intraword
+ * `_`, stays plain text.
+ */
+const EMPHASIS =
+  /\*(?=\S)[^*]*?(?<=\S)\*|(?<![\p{L}\p{N}])_(?=\S)[^_]*?(?<=\S)_(?![\p{L}\p{N}])/u;
+/** Whether a `$param` match is a row: its default, if any, has no emphasis. */
+const isRow = (m: RegExpExecArray | null) =>
+  m !== null &&
+  !(
+    m[3]?.startsWith(", default ") &&
+    EMPHASIS.test(m[3].replace(/`[^`]*`[.:]$/, ""))
+  );
+
 const BULLET = /^( *)[-*+] +(.*)$/;
+/** What a fenced code block's lines become: one block, never blank. */
+const FENCED = "\u0000";
 const HEADING = /^ {0,3}#{1,6} /;
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -587,13 +604,18 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
  * built HTML has it.
  */
 function rowShapeProblems(markdown: string, sectionPage = false): string[] {
-  let fence = false;
+  // A fence's lines keep the fence's indent, so the block stays inside the
+  // item it is indented under, and a blank line in it is no list gap.
+  let fence: string | undefined;
   const lines = markdown.split("\n").map((line) => {
-    if (/^ *(```|~~~)/.test(line)) {
-      fence = !fence;
-      return "";
+    const opener = /^( *)(```|~~~)/.exec(line);
+    if (opener && fence === undefined) fence = opener[1] as string;
+    else if (opener) {
+      const indent = fence as string;
+      fence = undefined;
+      return `${indent}${FENCED}`;
     }
-    return fence ? "" : line;
+    return fence === undefined ? line : `${fence}${FENCED}`;
   });
   const blank = (i: number) => (lines[i] ?? "").trim() === "";
   const problems: string[] = [];
@@ -607,7 +629,10 @@ function rowShapeProblems(markdown: string, sectionPage = false): string[] {
     const next = lines[i + 1] ?? "";
     if (
       bold &&
-      (next.trim() === "" || BULLET.test(next) || HEADING.test(next)) &&
+      (next.trim() === "" ||
+        next.trimStart() === FENCED ||
+        BULLET.test(next) ||
+        HEADING.test(next)) &&
       !/^\*\*[A-Z][a-z]+(?: [a-z]+)*:\*\*\s*$/.test(line)
     )
       problems.push(`label not transformed: ${bold[1]}`);
@@ -656,7 +681,7 @@ function rowShapeProblems(markdown: string, sectionPage = false): string[] {
         }
         items.push({ text: bullet[2] as string, list: top.list });
         open = true;
-      } else if (open && !bullet) {
+      } else if (open && !bullet && l.trimStart() !== FENCED) {
         // Indented, or a lazy continuation of the item's paragraph.
         (items.at(-1) as { text: string }).text += `\n${l.trim()}`;
       } else if (indent <= base) {
@@ -666,13 +691,14 @@ function rowShapeProblems(markdown: string, sectionPage = false): string[] {
         while ((stack.at(-1)?.indent ?? -1) >= indent) stack.pop();
         const owner = stack.at(-1);
         if (gap && owner) loose.add(owner.list);
+        open = false;
       }
       gap = false;
     }
 
     for (const { text: item, list } of items) {
       const rowless = sectionPage || loose.has(list);
-      if (!rowless && PARAM.test(item)) continue;
+      if (!rowless && isRow(PARAM.exec(item))) continue;
       const term = rowless ? null : DEF.exec(item);
       problems.push(
         term
@@ -947,19 +973,40 @@ describe("reference row shapes (the docs site's contract)", () => {
     ).toEqual([]);
   });
 
-  test("a link or emphasis inside a default is not a row", () => {
+  test("a link, emphasis or HTML inside a default is not a row", () => {
     // The site's default allows no tag before its closing code span.
     for (const item of [
       "- `to` (string), default [the sender](#from).",
       "- `to` (string), default *none*.",
       "- `to` (string), default _none_.",
+      "- `to` (string), default <https://x.dev>.",
     ])
       expect(rowShapeProblems(page("**Parameters:**", "", item))).toEqual([
         `parameter not in a row: ${item.slice(2)}`,
       ]);
+    // A lone `_` or `*` makes no tag, so the site keeps the row.
+    for (const item of [
+      "- `n` (number), default `60_000`.",
+      "- `case` (string), default snake_case.",
+      "- `n` (number), default 2*3.",
+    ])
+      expect(rowShapeProblems(page("**Parameters:**", "", item))).toEqual([]);
+  });
+
+  test("a fenced block under an item keeps the list tight", () => {
     expect(
       rowShapeProblems(
-        page("**Parameters:**", "", "- `n` (number), default `60_000`."),
+        page(
+          "**Parameters:**",
+          "",
+          "- `fn` (function), required.",
+          "  ```ts",
+          "  const fn = () => {",
+          "",
+          "  };",
+          "  ```",
+          "- `n` (number), optional.",
+        ),
       ),
     ).toEqual([]);
   });
