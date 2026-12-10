@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Access created by accepting an invitation links it: the grant row and `Grant` (from `listGrants`) and the membership row and `Member` (from `listMembers`) carry an optional `invitationId`, so an app can show "via invitation" and look up who sent it with `listInvitations`. `grantedBy` and `openedBy` still name the accepter, who performed the acceptance. A later `assign` removes a membership's link with `grantedBy`. The link is left out when the invitation's creator acted through a grant the owner can't see. Rows created before this version carry no link.
+
 ## 0.1.3 — 2026-12-10
 
 ### Added
