@@ -960,10 +960,10 @@ export function adminMethods<Pol extends Policy, Q extends RunQueryCtx>(
       paginationOpts: PaginationOptions,
     ) {
       const a = await acting(ctx, core, await whoOf(ctx), scope, "read");
-      return (await ctx.runQuery(component.members.list, {
+      return await ctx.runQuery(component.members.list, {
         ...ref(a.scope),
         paginationOpts,
-      })) as PaginationResult<Member>;
+      });
     },
 
     async listInvitations(ctx: Q, given: ScopeRef, opts) {
