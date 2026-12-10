@@ -674,6 +674,80 @@ describe("invitations", () => {
     expect((await linkOf("hal", "hidden", "h1")).link).toBeUndefined();
   });
 
+  test("a hidden creator's invitation links nothing on a grant, and its raise drops an older link", async () => {
+    const t = await setup();
+    const via = await t.mutation(api.grants.open, {
+      ...org,
+      subject: "hal",
+      role: "admin",
+      grantKind: "support",
+      reason: "r",
+      visibility: "hidden",
+      expiresAt: Date.now() + HOUR,
+      actor: sys,
+    });
+    // a grant invitation from a hidden creator: no link on the grant
+    const g = createArgs({
+      role: "support",
+      actor: user("hal"),
+      actingGrantIds: [via],
+      grant: {
+        grantKind: "support",
+        reason: "r",
+        durationMs: HOUR,
+        visibility: "visible",
+      },
+    });
+    await t.mutation(api.invitations.create, g);
+    const opened = await t.mutation(
+      api.invitations.accept,
+      acceptArgs(g.tokenHash),
+    );
+    if (opened.outcome !== "grant") throw new Error("expected a grant");
+    expect(
+      (await t.query(api.grants.get, { grantId: opened.grantId }))
+        ?.invitationId,
+    ).toBeUndefined();
+    // bob joins through a visible invitation, then a hidden creator raises him
+    const m = createArgs({ role: "viewer" });
+    await t.mutation(api.invitations.create, m);
+    await t.mutation(api.invitations.accept, acceptArgs(m.tokenHash));
+    const r = createArgs({
+      role: "member",
+      actor: user("hal"),
+      actingGrantIds: [via],
+    });
+    await t.mutation(api.invitations.create, r);
+    await t.mutation(
+      api.invitations.accept,
+      acceptArgs(r.tokenHash, { replaceIfBelow: ["viewer"] }),
+    );
+    const raised = await t.query(api.members.get, { ...org, subject: "bob" });
+    expect(raised?.role).toBe("member");
+    expect(raised?.invitationId).toBeUndefined();
+  });
+
+  test("an email erasure deletes the invitation but leaves the link, which then resolves to nothing", async () => {
+    const t = await setup();
+    const a = createArgs({ bind: "email", target: "ana@example.com" });
+    const id = await t.mutation(api.invitations.create, a);
+    await t.mutation(
+      api.invitations.accept,
+      acceptArgs(a.tokenHash, {
+        subject: "ana",
+        email: "ana@example.com",
+        emailVerified: true,
+      }),
+    );
+    await t.mutation(api.audit.redactEmail, {
+      email: "ana@example.com",
+      actor: sys,
+    });
+    const member = await t.query(api.members.get, { ...org, subject: "ana" });
+    expect(member?.invitationId).toBe(id);
+    expect(await t.query(api.invitations.get, { invitationId: id })).toBeNull();
+  });
+
   test("get returns an invitation's view by id, never its hash", async () => {
     const t = await setup();
     const args = createArgs({ role: "viewer" });
