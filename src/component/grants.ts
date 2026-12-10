@@ -33,6 +33,7 @@ const vGrant = v.object({
     ),
   ),
   sessionKeys: v.array(v.string()),
+  invitationId: v.optional(v.id("invitations")),
 });
 
 const toGrant = (g: Doc<"grants">) => ({
@@ -51,6 +52,7 @@ const toGrant = (g: Doc<"grants">) => ({
   closedBy: g.closedBy,
   closeReason: g.closeReason,
   sessionKeys: g.sessionKeys,
+  invitationId: g.invitationId,
 });
 
 export const open = mutation({

@@ -552,6 +552,128 @@ describe("invitations", () => {
     await t.mutation(api.invitations.accept, acceptArgs(renewal.tokenHash));
   });
 
+  test("access an invitation creates links the invitation; a later assign drops the link", async () => {
+    const t = await setup();
+    // a grant
+    const g = createArgs({
+      role: "support",
+      grant: {
+        grantKind: "support",
+        reason: "r",
+        durationMs: HOUR,
+        visibility: "visible",
+      },
+    });
+    const gId = await t.mutation(api.invitations.create, g);
+    const opened = await t.mutation(
+      api.invitations.accept,
+      acceptArgs(g.tokenHash),
+    );
+    if (opened.outcome !== "grant") throw new Error("expected a grant");
+    expect(
+      await t.query(api.grants.get, { grantId: opened.grantId }),
+    ).toMatchObject({
+      invitationId: gId,
+      openedBy: user("bob"),
+    });
+    // a membership
+    const m = createArgs({ role: "viewer" });
+    const mId = await t.mutation(api.invitations.create, m);
+    await t.mutation(api.invitations.accept, acceptArgs(m.tokenHash));
+    expect(
+      await t.query(api.members.get, { ...org, subject: "bob" }),
+    ).toMatchObject({
+      role: "viewer",
+      invitationId: mId,
+      grantedBy: user("bob"),
+    });
+    // a raise through a second invitation links the newer one
+    const r = createArgs({ role: "member" });
+    const rId = await t.mutation(api.invitations.create, r);
+    await t.mutation(
+      api.invitations.accept,
+      acceptArgs(r.tokenHash, { replaceIfBelow: ["viewer"] }),
+    );
+    expect(
+      await t.query(api.members.get, { ...org, subject: "bob" }),
+    ).toMatchObject({
+      role: "member",
+      invitationId: rId,
+    });
+    // an admin's assign replaces grantedBy and drops the link
+    await t.mutation(api.members.assign, {
+      ...org,
+      subject: "bob",
+      role: "viewer",
+      actor: user("alice"),
+    });
+    const after = await t.query(api.members.get, { ...org, subject: "bob" });
+    expect(after).toMatchObject({ role: "viewer", grantedBy: user("alice") });
+    expect(after?.invitationId).toBeUndefined();
+    // a direct grant and a direct membership carry no link
+    const direct = await t.mutation(api.grants.open, {
+      ...org,
+      subject: "cy",
+      role: "support",
+      grantKind: "support",
+      reason: "r",
+      visibility: "visible",
+      expiresAt: Date.now() + HOUR,
+      actor: user("alice"),
+    });
+    expect(
+      (await t.query(api.grants.get, { grantId: direct }))?.invitationId,
+    ).toBeUndefined();
+    expect(
+      (await t.query(api.members.get, { ...org, subject: "alice" }))
+        ?.invitationId,
+    ).toBeUndefined();
+  });
+
+  test("the link is left out when the invitation's creator acted through a grant the owner can't see", async () => {
+    const t = await setup();
+    const acting = async (
+      subject: string,
+      visibility: "visible" | "afterClose" | "hidden",
+    ) =>
+      await t.mutation(api.grants.open, {
+        ...org,
+        subject,
+        role: "admin",
+        grantKind: "support",
+        reason: "r",
+        visibility,
+        expiresAt: Date.now() + HOUR,
+        actor: sys,
+      });
+    const linkOf = async (
+      creator: string,
+      visibility: "visible" | "afterClose" | "hidden",
+      invitee: string,
+    ) => {
+      const via = await acting(creator, visibility);
+      const a = createArgs({
+        role: "viewer",
+        actor: user(creator),
+        actingGrantIds: [via],
+      });
+      const id = await t.mutation(api.invitations.create, a);
+      await t.mutation(
+        api.invitations.accept,
+        acceptArgs(a.tokenHash, { subject: invitee, actor: user(invitee) }),
+      );
+      const member = await t.query(api.members.get, {
+        ...org,
+        subject: invitee,
+      });
+      return { id, link: member?.invitationId };
+    };
+    const shown = await linkOf("vic", "visible", "v1");
+    expect(shown.link).toBe(shown.id);
+    expect((await linkOf("lea", "afterClose", "l1")).link).toBeUndefined();
+    expect((await linkOf("hal", "hidden", "h1")).link).toBeUndefined();
+  });
+
   test("get returns an invitation's view by id, never its hash", async () => {
     const t = await setup();
     const args = createArgs({ role: "viewer" });
