@@ -260,6 +260,21 @@ describe("validatePolicy", () => {
     expect(() => validatePolicy(p)).toThrow(/support.*issuers/);
   });
 
+  it("accepts a boolean delegate and rejects anything else", () => {
+    for (const delegate of [true, false]) {
+      const p = base();
+      p.grants = { temp: { maxDurationMs: 60_000, delegate } };
+      expect(validatePolicy(p).grants?.temp?.delegate).toBe(delegate);
+    }
+    for (const delegate of ["false", 0, null]) {
+      const p = base();
+      p.grants = {
+        temp: { maxDurationMs: 60_000, delegate: delegate as never },
+      };
+      expect(() => validatePolicy(p)).toThrow(/temp.*delegate/);
+    }
+  });
+
   it("rejects reach when the reachFrom kind is missing", () => {
     const p = base();
     p.reachFrom = "staff";

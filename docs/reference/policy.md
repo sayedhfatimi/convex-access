@@ -113,6 +113,12 @@ export type GrantKindDef = {
   /** Issuers a grant of this kind accepts; default the scope kind's. */
   issuers?: readonly string[];
   maxDurationMs: number;
+  /**
+   * Default `true`. `false`: a grant of this kind gives no authority to hand
+   * out access (assign, resume, invite, openGrant); removing access and
+   * ordinary checks are unaffected.
+   */
+  delegate?: boolean;
 };
 ```
 
@@ -123,6 +129,7 @@ One kind of time-limited grant.
 - `maxDurationMs` (`number`), required. The longest a grant of this kind may last. A positive finite number.
 - `visibility` ([`GrantVisibility`](grants.md#grantvisibility)), default `"visible"`. What the scope's owner sees.
 - `issuers` (`readonly string[]`), optional. Issuers a grant of this kind accepts. Defaults to the scope kind's. List your staff issuer to let staff hold grants in customer scopes. Checked like the scope kind's `issuers`.
+- `delegate` (`boolean`), default `true`. `false` makes a grant of this kind unable to hand out access: `assign` (demotion included), `resume`, `invite` and `openGrant` are decided as if the caller didn't hold it, so it neither passes them nor raises the ceiling. Removing access, lists and ordinary checks are unchanged. See [Grants that can't hand out access](../grants.md#grants-that-cant-hand-out-access).
 
 **See also:** [Grants](../grants.md).
 
