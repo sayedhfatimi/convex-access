@@ -711,12 +711,6 @@ export const accessOnWorkos = defineAccess(components.access, {
   adapter: workos(),
 });
 
-/** Clerk, dating `fva` as if tokens live up to 5 minutes. */
-export const accessWithStepUp = defineAccess(components.access, {
-  ...policy,
-  adapter: clerk({ tokenLifetimeMs: 5 * 60 * 1000 }),
-});
-
 /** Convex Auth 2.x, mounted as `components.auth`. */
 export const accessOnConvexAuth = defineAccess(components.access, {
   ...policy,

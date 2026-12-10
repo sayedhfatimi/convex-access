@@ -7,7 +7,7 @@ These are the pages of the convex-access documentation. They are plain markdown,
 - [Get started](get-started/README.md): install the component and mount it.
 - [Your policy](get-started/policy.md): scope kinds, roles and permissions, and the `access` client.
 - [Your first check](get-started/first-check.md): `require`, `can` and `permissions` in your functions.
-- [Clerk set-up](get-started/clerk.md): the adapter, the JWT template, step-up and email claims.
+- [Clerk set-up](get-started/clerk.md): the adapter, the JWT template, email claims, and why step-up is unavailable.
 - [WorkOS set-up](get-started/workos.md): the adapter and what AuthKit's token carries.
 - [Convex Auth set-up](get-started/convex-auth.md): the adapter and its limits.
 - [Write your own adapter](get-started/write-your-own.md): any other provider.

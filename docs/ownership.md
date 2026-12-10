@@ -43,7 +43,7 @@ export const transferOrg = mutation({
 });
 ```
 
-`freshWithin` makes the transfer refuse with `REVERIFY` unless the owner signed in or re-verified within the window. Whether your provider can supply that time is on its set-up page: [Clerk](get-started/clerk.md#step-up-freshwithin-needs-fva), [WorkOS](get-started/workos.md#verifiedat-is-the-sign-in-time), [Convex Auth](get-started/convex-auth.md#what-it-cant-do).
+`freshWithin` makes the transfer refuse with `REVERIFY` unless the owner signed in or re-verified within the window. Whether your provider can supply that time is on its set-up page: [Clerk](get-started/clerk.md#step-up-unavailable-on-clerk) (unavailable today: always `REVERIFY`), [WorkOS](get-started/workos.md#verifiedat-is-the-sign-in-time), [Convex Auth](get-started/convex-auth.md#what-it-cant-do).
 
 When the owner is gone (left the company, lost their account), recover the scope with a transfer through [the system path](system-changes.md). Recovery is always a transfer, never a removal of the last owner.
 

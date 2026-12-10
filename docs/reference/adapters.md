@@ -15,7 +15,7 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 **Parameters:**
 
 - `opts` (object), default `{}`:
-  - `tokenLifetimeMs` (`number`), default `60_000`. The lifetime of Clerk's session token. The age of the token that carries `fva`. Set it to that lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open). `clerk()` throws unless it is a finite number, zero or more.
+  - `tokenLifetimeMs` (`number`), default `60_000`. The assumed age of the token that carries `fva`, used only when `fva` reaches the adapter, which it doesn't today. The default is the lifetime of Clerk's session token. Set it to the token's lifetime or longer: a longer value makes verification look older (fails closed), a shorter one newer (fails open). `clerk()` throws unless it is a finite number, zero or more.
   - `issuers` (`readonly string[]`), optional. When set, the adapter returns `null` for a token whose issuer (trailing slash ignored) is not listed. An empty list accepts none. Use it to [`combine`](#combine) adapters. Throws `clerk(): issuers ...` when an issuer is empty or looks built from an unset environment variable, by the same rule as a policy's [`issuers`](policy.md#scopekinddef).
 
 **Returns:** an [`Adapter`](#adapter). Its caller has:
@@ -27,7 +27,7 @@ The adapter for Clerk, from `@sayedhfatimi/convex-access/clerk`. It needs no `ct
 
 **Behaviour:**
 
-- A JWT template can't carry `fva` (Clerk has no shortcode for it), and `iat` doesn't reach `getUserIdentity()`. So a caller signed in through the `convex` template has no `verifiedAt`, and every `freshWithin` check fails with `REVERIFY`. Step-up needs Clerk's session token; see [Clerk set-up](../get-started/clerk.md#step-up-freshwithin-needs-fva).
+- `fva` never reaches the adapter today: a JWT template can't carry it (Clerk has no shortcode for it), and `getUserIdentity()` drops it from Clerk's session token, which has it, because Convex leaves array claims out. `iat` doesn't arrive either. So a Clerk caller has no `verifiedAt`, and every `freshWithin` check fails with `REVERIFY`. See [Clerk set-up](../get-started/clerk.md#step-up-unavailable-on-clerk).
 - `null` when signed out, and in an HTTP action without a token.
 
 **See also:** [Clerk set-up](../get-started/clerk.md).
