@@ -560,9 +560,13 @@ describe("links into the API reference", () => {
 
 /** `$label`: the site turns a paragraph opening `**Label:**` into a label. */
 const LABEL = /^\*\*([A-Z][a-z]+(?: [a-z]+)*):\*\*/;
-/** `$param`: the site turns a list item opening like this into a row. */
+/**
+ * `$param`: the site turns a list item opening like this into a row. A
+ * default's text may hold no markup before its closing code span (the site's
+ * `[^.:<]`): here no `[`, `*` or `_`, so a link or emphasis there fails.
+ */
 const PARAM =
-  /^`([^`]+)` \(((?:[^()\n]|\([^()\n]*\))*?)\)(\.|:|, required\.|, required:|, optional\.|, optional:|, required inside the object:|, required by the signature\.|, default (?:[^.:`]|\.[0-9])*(?:`[^`]*`)?[.:])/;
+  /^`([^`]+)` \(((?:[^()\n]|\([^()\n]*\))*?)\)(\.|:|, required\.|, required:|, optional\.|, optional:|, required inside the object:|, required by the signature\.|, default (?:[^.:`[*_]|\.[0-9])*(?:`[^`]*`)?[.:])/;
 /** `$def`: the site turns a list item opening like this into a definition row. */
 const DEF = /^((?:`[^`]*`\s*)+): /;
 
@@ -574,9 +578,11 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
  * What the site's build reports for one reference page:
  * - a paragraph that is only `**Text:**`, where the label rule doesn't take
  *   the text;
- * - on an entry page (not the section page, `README.md`), every item of the
- *   first list after `**Parameters:**`, nested items included, that is not a
- *   `$param` row. That list must start before the next label or heading.
+ * - every item of the first list after `**Parameters:**`, nested items
+ *   included, that is not a `$param` row. That list must start before the
+ *   next label or heading. No item is a row on the section page
+ *   (`README.md`), where the site makes none, or in a loose list, whose
+ *   items Goldmark wraps in `<p>`.
  * An item's text is its first paragraph, lines joined by newlines, as the
  * built HTML has it.
  */
@@ -606,7 +612,7 @@ function rowShapeProblems(markdown: string, sectionPage = false): string[] {
     )
       problems.push(`label not transformed: ${bold[1]}`);
 
-    if (sectionPage || LABEL.exec(line)?.[1] !== "Parameters") continue;
+    if (LABEL.exec(line)?.[1] !== "Parameters") continue;
 
     let j = i + 1;
     while (j < lines.length && !BULLET.test(lines[j] as string)) {
@@ -618,31 +624,56 @@ function rowShapeProblems(markdown: string, sectionPage = false): string[] {
     if (!first) continue;
     const base = (first[1] as string).length;
 
-    const items: string[] = [];
-    // Whether the last item's first paragraph is still open.
-    let open = false;
+    const items: { text: string; list: number }[] = [];
+    // The lists open at this line, outermost first, and the loose ones. A
+    // list is loose when a blank line separates two of its items, or two
+    // blocks inside one of its items.
+    const stack: { indent: number; list: number }[] = [];
+    const loose = new Set<number>();
+    let open = false; // the last item's first paragraph is still open
+    let gap = false; // a blank line since the last line of the list
     for (let k = j; k < lines.length; k++) {
       const l = lines[k] as string;
       const indent = l.length - l.trimStart().length;
       const bullet = BULLET.exec(l);
       if (l.trim() === "") {
         open = false;
-      } else if (HEADING.test(l)) {
-        break;
-      } else if (bullet && indent >= base) {
-        items.push(bullet[2] as string);
+        gap = true;
+        continue;
+      }
+      if (HEADING.test(l)) break;
+      if (bullet && indent >= base) {
+        while ((stack.at(-1)?.indent ?? -1) > indent) stack.pop();
+        let top = stack.at(-1);
+        if (top?.indent !== indent) {
+          top = { indent, list: stack.length === 0 ? 0 : k };
+          stack.push(top);
+          // A blank line between an item's text and its nested list.
+          const parent = stack.at(-2);
+          if (gap && parent) loose.add(parent.list);
+        } else if (gap) {
+          loose.add(top.list);
+        }
+        items.push({ text: bullet[2] as string, list: top.list });
         open = true;
       } else if (open && !bullet) {
         // Indented, or a lazy continuation of the item's paragraph.
-        items[items.length - 1] += `\n${l.trim()}`;
+        (items.at(-1) as { text: string }).text += `\n${l.trim()}`;
       } else if (indent <= base) {
         break;
+      } else {
+        // A further block of the item this line is indented under.
+        while ((stack.at(-1)?.indent ?? -1) >= indent) stack.pop();
+        const owner = stack.at(-1);
+        if (gap && owner) loose.add(owner.list);
       }
+      gap = false;
     }
 
-    for (const item of items) {
-      if (PARAM.test(item)) continue;
-      const term = DEF.exec(item);
+    for (const { text: item, list } of items) {
+      const rowless = sectionPage || loose.has(list);
+      if (!rowless && PARAM.test(item)) continue;
+      const term = rowless ? null : DEF.exec(item);
       problems.push(
         term
           ? `definition row in a Parameters list: ${oneLine((term[1] as string).replaceAll("`", ""))}`
@@ -832,11 +863,103 @@ describe("reference row shapes (the docs site's contract)", () => {
     ).toEqual(["parameter not in a row: `mode` (see below"]);
   });
 
-  test("the section page makes no rows, so its lists are not checked", () => {
+  test("the section page makes no rows, so every Parameters item there fails", () => {
     expect(
       rowShapeProblems(
-        page("**Parameters:**", "", "- `to`: the address."),
+        page(
+          "**Parameters:**",
+          "",
+          "- `to` (string), required.",
+          "- `cc`: copies.",
+        ),
         true,
+      ),
+    ).toEqual([
+      "parameter not in a row: `to` (string), required.",
+      "parameter not in a row: `cc`: copies.",
+    ]);
+    // Its other lists, and its labels, are as on any page.
+    expect(
+      rowShapeProblems(page("**Returns:**", "", "- `x` (y), z"), true),
+    ).toEqual([]);
+  });
+
+  test("a loose list makes no rows: each of its items is a paragraph", () => {
+    // A blank line between items makes that list loose; Goldmark wraps
+    // each of its items in <p>, which no row pattern matches.
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `to` (string), required.",
+          "",
+          "- `opts` (object), optional:",
+          "  - `cc` (string).",
+          "  - `bcc` (string).",
+        ),
+      ),
+    ).toEqual([
+      "parameter not in a row: `to` (string), required.",
+      "parameter not in a row: `opts` (object), optional:",
+    ]);
+    // A loose nested list leaves its parent tight.
+    expect(
+      rowShapeProblems(
+        page(
+          "**Parameters:**",
+          "",
+          "- `opts` (object), optional:",
+          "  - `cc` (string).",
+          "",
+          "  - `bcc` (string).",
+        ),
+      ),
+    ).toEqual([
+      "parameter not in a row: `cc` (string).",
+      "parameter not in a row: `bcc` (string).",
+    ]);
+    // So does a blank line between an item's text and its nested list, or
+    // before a second paragraph of the item: the parent list is loose.
+    for (const tail of [
+      ["", "  - `cc` (string)."],
+      ["", "  More on opts."],
+    ])
+      expect(
+        rowShapeProblems(
+          page(
+            "**Parameters:**",
+            "",
+            "- `to` (string).",
+            "- `opts` (object), optional:",
+            ...tail,
+          ),
+        ),
+      ).toEqual([
+        "parameter not in a row: `to` (string).",
+        "parameter not in a row: `opts` (object), optional:",
+      ]);
+    // A blank line after the list's last item ends it; the list stays tight.
+    expect(
+      rowShapeProblems(
+        page("**Parameters:**", "", "- `to` (string).", "", "Prose."),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a link or emphasis inside a default is not a row", () => {
+    // The site's default allows no tag before its closing code span.
+    for (const item of [
+      "- `to` (string), default [the sender](#from).",
+      "- `to` (string), default *none*.",
+      "- `to` (string), default _none_.",
+    ])
+      expect(rowShapeProblems(page("**Parameters:**", "", item))).toEqual([
+        `parameter not in a row: ${item.slice(2)}`,
+      ]);
+    expect(
+      rowShapeProblems(
+        page("**Parameters:**", "", "- `n` (number), default `60_000`."),
       ),
     ).toEqual([]);
   });
