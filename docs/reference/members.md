@@ -473,7 +473,7 @@ export type Member = NonNullable<
 >;
 ```
 
-A member as [`listMembers`](#listmembers) returns them: `subject`, `role`, `isOwner`, `suspended`, `grantedBy` (the [`Actor`](audit.md#actor) who added them), `createdAt`, `updatedAt`, and `invitationId` when an accepted invitation gave them their current role.
+A member as [`listMembers`](#listmembers) returns them: `subject`, `role`, `isOwner`, `suspended`, `grantedBy` (the [`Actor`](audit.md#actor) who added them), `createdAt`, `updatedAt`, and `invitationId` when an accepted invitation gave them their current role (the invitation may since have been erased by `redactEmail`).
 
 ## `MyScope`
 
