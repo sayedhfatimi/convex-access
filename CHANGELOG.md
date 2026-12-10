@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- The component's `members.list` query declares its return type (`paginationResultValidator`), so the generated `ComponentApi` types its result instead of `any`. `listMembers` returns the same `PaginationResult<Member>` as before.
+- The component's `memberships` table gains an index, `by_subject_owner`. `SystemAccess.redactSubject` uses it to find the scopes the subject owns. Convex builds the index when the new version deploys.
+
 ### Fixed
 
 - Clerk docs: step-up (`freshWithin`) is unavailable on Clerk, and every check on a Clerk caller fails closed with `REVERIFY`. The docs said Clerk's session token made it work; a live check found that Convex's `getUserIdentity()` drops the token's `fva` array claim, and a JWT template can't carry `fva` at all. The Clerk page, the capabilities table, the security and ownership pages, the `clerk()` reference and its JSDoc now say so, and the Clerk page points to doing step-up outside convex-access, such as with Clerk's own reverification. `clerk()` is unchanged: it still reads `fva` when present, so step-up starts working if Convex passes array claims through.
