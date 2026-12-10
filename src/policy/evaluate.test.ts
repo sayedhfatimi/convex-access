@@ -946,7 +946,7 @@ describe("evaluate", () => {
 });
 
 describe("holdings", () => {
-  it("reports every pattern held, with the first source's role", () => {
+  it("reports every pattern held, with the owner's membership", () => {
     const lookup: Lookup = {
       membership: { role: "viewer", isOwner: true, suspended: false },
       grants: [
@@ -980,6 +980,105 @@ describe("holdings", () => {
     expect(
       holdings({ kind: org, caller: null, lookup: null, now: NOW }),
     ).toEqual(DENIED);
+  });
+
+  it("reports the highest-ranked own source, with the grant's expiry", () => {
+    const lookup: Lookup = {
+      membership: { role: "viewer", isOwner: false, suspended: false },
+      grants: [
+        {
+          grantId: "g",
+          role: "admin",
+          grantKind: "breakglass",
+          expiresAt: 5e6,
+        },
+      ],
+    };
+    expect(
+      holdings({ kind: org, caller: customer(), lookup, now: NOW }),
+    ).toEqual({
+      allowed: true,
+      role: "admin",
+      isOwner: false,
+      via: "grant",
+      grantId: "g",
+      expiresAt: 5e6,
+      patterns: [
+        "bots.read",
+        "members.manage",
+        "members.read",
+        "members.invite",
+        "grants.open",
+        "bots.write",
+        "risk.read",
+      ],
+      rank: 4,
+    });
+  });
+
+  it("breaks rank ties in report order, then lookup order", () => {
+    const tied = (membership: Lookup["membership"]): Lookup => ({
+      membership,
+      grants: [
+        {
+          grantId: "a",
+          role: "quant",
+          grantKind: "breakglass",
+          expiresAt: 5e6,
+        },
+        {
+          grantId: "b",
+          role: "risk_manager",
+          grantKind: "breakglass",
+          expiresAt: 6e6,
+        },
+      ],
+    });
+    const asCustomer = (lookup: Lookup) =>
+      holdings({ kind: org, caller: customer(), lookup, now: NOW });
+    const withMember = asCustomer(
+      tied({ role: "risk_manager", isOwner: false, suspended: false }),
+    );
+    expect(withMember).toMatchObject({
+      via: "membership",
+      role: "risk_manager",
+    });
+    expect(withMember).not.toHaveProperty("expiresAt");
+    expect(asCustomer(tied(null))).toMatchObject({
+      via: "grant",
+      role: "quant",
+      grantId: "a",
+      expiresAt: 5e6,
+    });
+  });
+
+  it("reports a grant over a lower baseline, and baseline over a lower grant", () => {
+    const at = (role: string) =>
+      holdings({
+        kind: app,
+        caller: customer(),
+        lookup: grant(role, "breakglass", 5e6),
+        now: NOW,
+      });
+    expect(at("admin")).toMatchObject({ via: "grant", role: "admin" });
+    expect(at("guest")).toMatchObject({ via: "baseline", role: "user" });
+  });
+
+  it("reports reach only when no own source is held", () => {
+    const input = {
+      kind: org,
+      caller: staff(),
+      lookup: null,
+      now: NOW,
+      platform: { kindDef: platform, lookup: member("ops"), targetKind: "org" },
+    };
+    expect(holdings(input)).toMatchObject({ via: "reach", role: "ops" });
+    expect(
+      holdings(
+        { ...input, lookup: grant("viewer", "support", 5e6) },
+        { grantIssuers: { support: ["https://staff"] } },
+      ),
+    ).toMatchObject({ via: "grant", role: "viewer", expiresAt: 5e6 });
   });
 });
 

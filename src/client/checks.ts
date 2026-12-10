@@ -40,6 +40,8 @@ export type Permissions = {
   isOwner: boolean;
   via: Via;
   grantId?: string;
+  /** When `via` is `"grant"`, when that grant expires (ms since epoch). */
+  expiresAt?: number;
   /** Every permission held, as concrete names from the kind's vocabulary. */
   patterns: string[];
 };
@@ -242,6 +244,7 @@ export async function standing(
     isOwner: held.isOwner,
     via: held.via,
     ...(held.grantId === undefined ? {} : { grantId: held.grantId }),
+    ...(held.expiresAt === undefined ? {} : { expiresAt: held.expiresAt }),
     patterns: held.patterns,
   };
 }
