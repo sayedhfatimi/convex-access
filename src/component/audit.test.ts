@@ -145,6 +145,34 @@ describe("audit.redactSubject", () => {
     expect(await auditOf(t, "subject.redacted")).toHaveLength(0);
   });
 
+  test("refuses a subject who owns one scope among several memberships, naming only that one", async () => {
+    const t = await setup();
+    for (const scopeId of ["beta", "gamma"]) {
+      await t.mutation(api.scopes.create, {
+        kind: "org",
+        scopeId,
+        owner: { subject: "zed", role: "admin" },
+        actor: sys,
+      });
+      await t.mutation(api.members.assign, {
+        kind: "org",
+        scopeId,
+        subject: "alice",
+        role: "editor",
+        actor: user("zed"),
+      });
+    }
+    const err = await t
+      .mutation(api.audit.redactSubject, { subject: "alice", actor: sys })
+      .catch((e) => e as { data?: { code?: string; message?: string } });
+    const data = (err as { data: { code: string; message: string } }).data;
+    expect(data.code).toBe("CONFLICT");
+    expect(data.message).toContain("org/acme");
+    expect(data.message).not.toContain("org/beta");
+    expect(data.message).not.toContain("org/gamma");
+    expect(await auditOf(t, "subject.redacted")).toHaveLength(0);
+  });
+
   test("pseudonymises entries as actor and subject, removes memberships and closes grants", async () => {
     const t = await setup();
     await t.mutation(api.scopes.create, {
