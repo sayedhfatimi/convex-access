@@ -7,7 +7,7 @@
 
 <p align="center"><strong>Access for Convex, any sign-in.</strong></p>
 
-<p align="center"><a href="https://www.convex.dev/components/sayedhfatimi/convex-access"><img alt="Convex Component" src="https://www.convex.dev/components/badge/sayedhfatimi/convex-access"></a></p>
+<p align="center"><a href="https://www.convex.dev/components/sayedhfatimi/convex-access"><img alt="Convex Component" src="https://www.convex.dev/components/badge/sayedhfatimi/convex-access"></a> <a href="https://www.npmjs.com/package/@sayedhfatimi/convex-access"><img alt="npm" src="https://img.shields.io/npm/v/@sayedhfatimi/convex-access?logo=npm&label=npm&color=cb3837"></a></p>
 
 # @sayedhfatimi/convex-access
 
