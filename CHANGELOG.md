@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `access.myGrants(ctx, kind?)` lists the caller's own open, unexpired grants across scopes (at most 200), whatever their visibility, so a holder can see a `hidden` grant. Each entry carries `suspended` when the caller's membership in that scope is suspended. It filters like `myScopes`: declared kinds, grant kinds that accept the caller's issuer, roles the scope kind declares. Backed by a new component query, `grants.ofSubject`, on a new `grants` index, `by_subject_open`. New exported type: `MyGrant`.
+- Grant kinds take `delegate: false`, opt-in. A grant of such a kind gives no authority to hand out access: `assign` (demotion included), `resume`, `invite` and `openGrant` are decided as if the caller didn't hold it. Removing access, lists and ordinary checks are unchanged, and staff reach still applies. `definePolicy` rejects a `delegate` that isn't a boolean.
+
 ### Changed
 
 - The component's `members.list` query declares its return type (`paginationResultValidator`), so the generated `ComponentApi` types its result instead of `any`. `listMembers` returns the same `PaginationResult<Member>` as before.
@@ -10,6 +15,7 @@
 ### Fixed
 
 - Clerk docs: step-up (`freshWithin`) is unavailable on Clerk, and every check on a Clerk caller fails closed with `REVERIFY`. The docs said Clerk's session token made it work; a live check found that Convex's `getUserIdentity()` drops the token's `fva` array claim, and a JWT template can't carry `fva` at all. The Clerk page, the capabilities table, the security and ownership pages, the `clerk()` reference and its JSDoc now say so, and the Clerk page points to doing step-up outside convex-access, such as with Clerk's own reverification. `clerk()` is unchanged: it still reads `fva` when present, so step-up starts working if Convex passes array claims through.
+- `permissions()` reported the first source held, so a member who also held a higher-ranked grant saw `via: "membership"` and their own role. It now reports the source `require` would: the highest-ranked of the caller's own sources (membership, grant, baseline), ties in that order, and reach only when there is no own source. `Permissions` gains `expiresAt` when `via` is `"grant"`. Who passes a check doesn't change.
 
 ## 0.1.2 — 2026-12-09
 
