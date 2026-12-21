@@ -15,8 +15,8 @@ export type { Adapter } from "./types.js";
  * Adapter for Valeon Identity ID tokens, trusted through a `customJwt`
  * provider in `auth.config.ts`. `verifiedAt` is the sign-in time
  * (`auth_time`), so it only ever ages until the user signs in again.
- * `email` and `email_verified` are on every Valeon ID token. Valeon ID tokens
- * carry no session ID, so `sessionId` is never set.
+ * `email` and `email_verified` are read when the token carries them.
+ * Valeon ID tokens carry no session ID, so `sessionId` is never set.
  *
  * With `issuers`, the adapter answers only for tokens from those issuers and
  * returns `null` for any other, so `combine` can pick an adapter by issuer.
