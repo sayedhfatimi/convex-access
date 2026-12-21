@@ -112,6 +112,6 @@ Call changes (`assign`, `invite` and the rest) from mutations. They work from ac
 
 ## Next steps
 
-- Set up your provider: [Clerk](clerk.md), [WorkOS](workos.md), [Convex Auth](convex-auth.md) or [your own](write-your-own.md).
+- Set up your provider: [Clerk](clerk.md), [WorkOS](workos.md), [Valeon Identity](valeon-identity.md), [Convex Auth](convex-auth.md) or [your own](write-your-own.md).
 - [Scopes and roles](../scopes-and-roles.md): ranks, baselines and the ceiling.
 - [Checks reference](../reference/checks.md#require): every option of `require`, `can` and `permissions`.

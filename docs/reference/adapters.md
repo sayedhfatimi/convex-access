@@ -1,6 +1,6 @@
 # Adapters
 
-Turn the request's sign-in into a caller. Each adapter has its own entry point: `@sayedhfatimi/convex-access/clerk`, `/workos` and `/convex-auth`. `combine` and the types are exported from `@sayedhfatimi/convex-access`. The set-up pages are [Clerk](../get-started/clerk.md), [WorkOS](../get-started/workos.md), [Convex Auth](../get-started/convex-auth.md) and [Write your own adapter](../get-started/write-your-own.md).
+Turn the request's sign-in into a caller. Each adapter has its own entry point: `@sayedhfatimi/convex-access/clerk`, `/workos`, `/valeon-identity` and `/convex-auth`. `combine` and the types are exported from `@sayedhfatimi/convex-access`. The set-up pages are [Clerk](../get-started/clerk.md), [WorkOS](../get-started/workos.md), [Valeon Identity](../get-started/valeon-identity.md), [Convex Auth](../get-started/convex-auth.md) and [Write your own adapter](../get-started/write-your-own.md).
 
 ## `clerk`
 
@@ -76,6 +76,8 @@ The adapter for Valeon Identity ID tokens, trusted through a `customJwt` provide
 - `auth_time` is the sign-in time, not a re-verification, so `freshWithin` means "signed in within". A refreshed token keeps the `auth_time` of the sign-in it came from.
 - Valeon's other claims, such as `mfa_enrolled` and `enrollment_status`, are not part of the caller. Read them from `ctx.auth.getUserIdentity()` where a function needs them.
 - `null` when signed out, and in an HTTP action without a token.
+
+**See also:** [Valeon Identity set-up](../get-started/valeon-identity.md).
 
 ## `convexAuth`
 

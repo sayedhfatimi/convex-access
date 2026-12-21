@@ -107,7 +107,7 @@ More fields (`signedIn`, `anonymous`, `ceiling`, `adminPermissions`) are on [Sco
 
 ## The client
 
-`defineAccess(components.access, { ...policy, adapter })` builds the client. The adapter reads the caller from `ctx.auth`: `clerk()`, `workos()`, `convexAuth()` or your own. Export `access` and import it wherever you check.
+`defineAccess(components.access, { ...policy, adapter })` builds the client. The adapter reads the caller from `ctx.auth`: `clerk()`, `workos()`, `valeonIdentity()`, `convexAuth()` or your own. Export `access` and import it wherever you check.
 
 If your memberships should be keyed by your own user ids rather than the provider's, add `resolveSubject`; see [Moving between providers](../providers/moving-between-providers.md).
 

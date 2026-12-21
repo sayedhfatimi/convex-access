@@ -67,7 +67,7 @@ The invitee is the one who accepts, so the membership's `grantedBy` and the gran
 
 ## Three ways to bind
 
-- **`"email"`** (the default when the target contains `@`): only a caller whose verified email equals the target may accept. The comparison ignores case and surrounding spaces. The caller's token must say the email is verified (`emailVerified === true`); a token without `email_verified` refuses every email invitation. See your provider's page: [Clerk](get-started/clerk.md#email-invitations-need-email_verified), [WorkOS](get-started/workos.md#email-invitations-need-a-jwt-template), [Convex Auth](get-started/convex-auth.md#what-it-cant-do).
+- **`"email"`** (the default when the target contains `@`): only a caller whose verified email equals the target may accept. The comparison ignores case and surrounding spaces. The caller's token must say the email is verified (`emailVerified === true`); a token without `email_verified` refuses every email invitation. See your provider's page: [Clerk](get-started/clerk.md#email-invitations-need-email_verified), [WorkOS](get-started/workos.md#email-invitations-need-a-jwt-template), [Valeon Identity](get-started/valeon-identity.md#the-adapter), [Convex Auth](get-started/convex-auth.md#what-it-cant-do).
 - **`"bearer"`**: whoever holds the token may accept. The target is just a label. Use it for invite links, and keep them short-lived:
 
 ```ts

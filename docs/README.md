@@ -10,6 +10,7 @@ These are the pages of the convex-access documentation. They are plain markdown,
 - [Clerk set-up](get-started/clerk.md): the adapter, the JWT template, email claims, and why step-up is unavailable.
 - [WorkOS set-up](get-started/workos.md): the adapter and what AuthKit's token carries.
 - [Convex Auth set-up](get-started/convex-auth.md): the adapter and its limits.
+- [Valeon Identity set-up](get-started/valeon-identity.md): the Convex provider, the adapter and what Valeon's ID token carries.
 - [Write your own adapter](get-started/write-your-own.md): any other provider.
 
 ## Use the component
@@ -35,7 +36,7 @@ These are the pages of the convex-access documentation. They are plain markdown,
 - [Grants](reference/grants.md): `openGrant`, `closeGrant`, `noteGrantSession` and `listGrants`.
 - [Audit](reference/audit.md): `listAudit` and the audit types.
 - [System path](reference/system.md): `asSystem` and every `SystemAccess` method.
-- [Adapters](reference/adapters.md): `clerk`, `workos`, `convexAuth`, `combine` and the caller types.
+- [Adapters](reference/adapters.md): `clerk`, `workos`, `valeonIdentity`, `convexAuth`, `combine` and the caller types.
 - [Record-level rules](reference/record-level.md): `withAccessRules` and its types.
 - [Errors](reference/errors.md): `accessError` and the error codes.
 - [Mounting](reference/mounting.md): `convex.config` and `ComponentApi`.

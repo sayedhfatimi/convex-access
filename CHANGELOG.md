@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `valeonIdentity()`, an adapter for Valeon Identity ("Sign in with Valeon") ID tokens trusted through a `customJwt` provider, from `@sayedhfatimi/convex-access/valeon-identity`. The caller has `subject` from `sub`, `issuer`, `email` and `emailVerified`, and `verifiedAt` from `auth_time` (the sign-in time); no `sessionId`, since Valeon ID tokens carry no `sid`. It takes the same `issuers` option as the other adapters.
+
 ## 0.1.4 — 2026-12-10
 
 ### Added

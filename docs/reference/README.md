@@ -7,7 +7,7 @@ The exact contract of `@sayedhfatimi/convex-access`: the `Access` client you bui
 The public API is whatever the `exports` map in `package.json` exposes:
 
 - `@sayedhfatimi/convex-access`: `defineAccess`, the `Access` class, `definePolicy`, `combine`, `accessError`, `allows`, the constants `ACCESS_ERROR_CODES` and `DEFAULT_ADMIN_PERMISSIONS`, and the exported types.
-- `@sayedhfatimi/convex-access/clerk`, `@sayedhfatimi/convex-access/workos` and `@sayedhfatimi/convex-access/convex-auth`: the adapters `clerk`, `workos` and `convexAuth` (each also re-exports the `Adapter` type, and `/convex-auth` exports `ConvexAuthComponent`).
+- `@sayedhfatimi/convex-access/clerk`, `@sayedhfatimi/convex-access/workos`, `@sayedhfatimi/convex-access/valeon-identity` and `@sayedhfatimi/convex-access/convex-auth`: the adapters `clerk`, `workos`, `valeonIdentity` and `convexAuth` (each also re-exports the `Adapter` type, and `/convex-auth` exports `ConvexAuthComponent`).
 - `@sayedhfatimi/convex-access/rls`: `withAccessRules` and its types.
 - `@sayedhfatimi/convex-access/convex.config` (also importable as `@sayedhfatimi/convex-access/convex.config.js`): the default export you pass to `app.use`.
 - `@sayedhfatimi/convex-access/_generated/component.js`: the `ComponentApi` type, which is what `defineAccess` takes as its first argument.
@@ -103,7 +103,7 @@ Each entry is a heading with the bare public name, such as `require`, `SystemAcc
 - [Grants](grants.md): `openGrant`, `closeGrant`, `noteGrantSession` and `listGrants`.
 - [Audit](audit.md): `listAudit`, `AuditEntry`, `AuditAction` and `Actor`.
 - [System path](system.md): `asSystem` and every `SystemAccess` method.
-- [Adapters](adapters.md): `clerk`, `workos`, `convexAuth`, `combine` and the caller types.
+- [Adapters](adapters.md): `clerk`, `workos`, `valeonIdentity`, `convexAuth`, `combine` and the caller types.
 - [Record-level rules](record-level.md): `withAccessRules`, `Who`, `WithRules`, `Rules` and `RLSConfig`.
 - [Errors](errors.md): `accessError`, `ACCESS_ERROR_CODES` and `AccessErrorCode`.
 - [Mounting](mounting.md): `convex.config` and `ComponentApi`.
