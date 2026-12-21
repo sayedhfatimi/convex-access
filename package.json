@@ -18,7 +18,8 @@
     "authorization",
     "rbac",
     "clerk",
-    "workos"
+    "workos",
+    "valeon-identity"
   ],
   "type": "module",
   "scripts": {
@@ -59,6 +60,10 @@
     "./workos": {
       "types": "./dist/adapters/workos.d.ts",
       "default": "./dist/adapters/workos.js"
+    },
+    "./valeon-identity": {
+      "types": "./dist/adapters/valeonIdentity.d.ts",
+      "default": "./dist/adapters/valeonIdentity.js"
     },
     "./convex-auth": {
       "types": "./dist/adapters/convexAuth.d.ts",

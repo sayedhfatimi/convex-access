@@ -4,6 +4,7 @@ import { clerk } from "./clerk.js";
 import { combine } from "./combine.js";
 import { convexAuth } from "./convexAuth.js";
 import type { Adapter, AdapterCtx } from "./types.js";
+import { valeonIdentity } from "./valeonIdentity.js";
 import { workos } from "./workos.js";
 
 const authWith = (identity: unknown): Auth =>
@@ -112,6 +113,56 @@ describe("workos", () => {
   });
 });
 
+describe("valeonIdentity", () => {
+  // The claims as Convex's customJwt form passes them: raw keys, JSON types kept.
+  const valeon = (extra: Record<string, unknown> = {}) =>
+    id({
+      subject: "vu_01",
+      issuer: "https://id.valeon.cc",
+      auth_time: 1234,
+      email: "a@b.c",
+      email_verified: true,
+      enrollment_status: "active",
+      mfa_enrolled: false,
+      auth_method: "passkey",
+      acr: "0",
+      ...extra,
+    });
+
+  it("maps sub, iss, auth_time and the email claims", async () => {
+    const c = await valeonIdentity()({ auth: authWith(valeon()) });
+    expect(c).toEqual({
+      subject: "vu_01",
+      issuer: "https://id.valeon.cc",
+      verifiedAt: 1_234_000,
+      email: "a@b.c",
+      emailVerified: true,
+    });
+  });
+
+  it("omits verifiedAt when auth_time is not a number", async () => {
+    const c = await valeonIdentity()({
+      auth: authWith(valeon({ auth_time: "1234" })),
+    });
+    expect(c).not.toBeNull();
+    expect(c && "verifiedAt" in c).toBe(false);
+  });
+
+  it("sets no sessionId, even from a sid claim", async () => {
+    const c = await valeonIdentity()({
+      auth: authWith(valeon({ sid: "s" })),
+    });
+    expect(c && "sessionId" in c).toBe(false);
+  });
+
+  it("strips a trailing slash from the issuer", async () => {
+    const c = await valeonIdentity()({
+      auth: authWith(valeon({ issuer: "https://id.valeon.cc/" })),
+    });
+    expect(c?.issuer).toBe("https://id.valeon.cc");
+  });
+});
+
 describe("emailVerified", () => {
   const cases: [string, Record<string, unknown>, boolean | undefined][] = [
     ["standard field", { emailVerified: true }, true],
@@ -124,6 +175,7 @@ describe("emailVerified", () => {
     for (const [pn, adapter] of [
       ["clerk", clerk()],
       ["workos", workos()],
+      ["valeonIdentity", valeonIdentity()],
     ] as const) {
       it(`${pn}: ${name}`, async () => {
         const c = await adapter({ auth: authWith(id(extra)) });
@@ -199,6 +251,7 @@ describe("every adapter", () => {
   const all: [string, Adapter][] = [
     ["clerk", clerk()],
     ["workos", workos()],
+    ["valeonIdentity", valeonIdentity()],
     ["convexAuth", convexAuth()],
   ];
   for (const [name, adapter] of all) {
@@ -236,6 +289,7 @@ describe("issuers option", () => {
   const listed: [string, Adapter][] = [
     ["clerk", clerk({ issuers: [`${CLERK}/`] })],
     ["workos", workos({ issuers: [CLERK] })],
+    ["valeonIdentity", valeonIdentity({ issuers: [CLERK] })],
     ["convexAuth", convexAuth({ issuers: [CLERK] })],
   ];
   for (const [name, adapter] of listed) {
@@ -286,6 +340,7 @@ describe("issuers option", () => {
     const make: [string, (issuers: string[]) => Adapter][] = [
       ["clerk", (issuers) => clerk({ issuers })],
       ["workos", (issuers) => workos({ issuers })],
+      ["valeonIdentity", (issuers) => valeonIdentity({ issuers })],
       ["convexAuth", (issuers) => convexAuth({ issuers })],
     ];
     for (const [name, build] of make) {

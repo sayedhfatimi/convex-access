@@ -15,6 +15,7 @@ import {
 import { v } from "convex/values";
 import { clerk } from "../../src/adapters/clerk.js";
 import { convexAuth } from "../../src/adapters/convexAuth.js";
+import { valeonIdentity } from "../../src/adapters/valeonIdentity.js";
 import { workos } from "../../src/adapters/workos.js";
 import {
   type Adapter,
@@ -709,6 +710,12 @@ export const renameWithRules = mutation({
 export const accessOnWorkos = defineAccess(components.access, {
   ...policy,
   adapter: workos(),
+});
+
+/** Valeon Identity, trusted through a `customJwt` provider in auth.config.ts. */
+export const accessOnValeonIdentity = defineAccess(components.access, {
+  ...policy,
+  adapter: valeonIdentity({ issuers: ["https://id.valeon.cc"] }),
 });
 
 /** Convex Auth 2.x, mounted as `components.auth`. */

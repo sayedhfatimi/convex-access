@@ -54,6 +54,29 @@ The adapter for WorkOS AuthKit, from `@sayedhfatimi/convex-access/workos`.
 
 **See also:** [WorkOS set-up](../get-started/workos.md).
 
+## `valeonIdentity`
+
+```ts
+export function valeonIdentity(
+  opts: { issuers?: readonly string[] } = {},
+): Adapter {
+```
+
+The adapter for Valeon Identity ID tokens, trusted through a `customJwt` provider, from `@sayedhfatimi/convex-access/valeon-identity`.
+
+**Parameters:**
+
+- `opts` (object), default `{}`:
+  - `issuers` (`readonly string[]`), optional. As for [`clerk`](#clerk).
+
+**Returns:** an [`Adapter`](#adapter). Its caller has `subject` (the token's `sub`), `issuer` (trailing slash stripped), `email` and `emailVerified` as for [`clerk`](#clerk), and `verifiedAt` from `auth_time` (seconds, turned into milliseconds) when it is a number. It never has `sessionId`: Valeon ID tokens carry no `sid`.
+
+**Behaviour:**
+
+- `auth_time` is the sign-in time, not a re-verification, so `freshWithin` means "signed in within". A refreshed token keeps the `auth_time` of the sign-in it came from.
+- Valeon's other claims, such as `mfa_enrolled` and `enrollment_status`, are not part of the caller. Read them from `ctx.auth.getUserIdentity()` where a function needs them.
+- `null` when signed out, and in an HTTP action without a token.
+
 ## `convexAuth`
 
 ```ts
