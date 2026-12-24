@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `oidc()`, an adapter for any OpenID Connect provider whose ID tokens Convex trusts through a `customJwt` provider, from `@sayedhfatimi/convex-access/oidc`. It reads only standard claims: `subject` from `sub`, `issuer` from `iss`, `email` and `emailVerified`, and `verifiedAt` from `auth_time` (the sign-in time). It never sets `sessionId`. It takes the same `issuers` option as the other adapters.
+
 ## 0.1.4 — 2026-12-10
 
 ### Added

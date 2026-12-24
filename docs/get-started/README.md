@@ -27,7 +27,7 @@ The component is mounted as `components.access`. Run `npx convex dev` once so `c
 The package has these entry points:
 
 - `@sayedhfatimi/convex-access`: `defineAccess`, `definePolicy` and the types.
-- `@sayedhfatimi/convex-access/clerk`, `/workos` and `/convex-auth`: the adapters.
+- `@sayedhfatimi/convex-access/clerk`, `/workos`, `/convex-auth` and `/oidc`: the adapters.
 - `@sayedhfatimi/convex-access/rls`: record-level rules.
 - `@sayedhfatimi/convex-access/test`: `register`, for tests with `convex-test`.
 
@@ -35,5 +35,5 @@ The package has these entry points:
 
 - [Your policy](policy.md): write `convex/access.ts`.
 - [Your first check](first-check.md): guard a query and a mutation.
-- Set up your sign-in provider: [Clerk](clerk.md), [WorkOS](workos.md), [Convex Auth](convex-auth.md) or [your own](write-your-own.md).
+- Set up your sign-in provider: [Clerk](clerk.md), [WorkOS](workos.md), [Convex Auth](convex-auth.md), [any OIDC provider](oidc.md) or [your own](write-your-own.md).
 - [Security model](../security.md): what the component guarantees, and what your app still does.
