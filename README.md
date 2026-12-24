@@ -15,7 +15,7 @@
 
 **[Docs](https://convex-access.dev)** · **[API reference](https://convex-access.dev/reference/)** · **[Live demo](https://demo.convex-access.dev)** · **[npm](https://www.npmjs.com/package/@sayedhfatimi/convex-access)** · **[Changelog](https://github.com/sayedhfatimi/convex-access/blob/main/CHANGELOG.md)**
 
-Authorisation for [Convex](https://convex.dev): roles, memberships, invitations, time-limited grants and an audit trail, with any sign-in provider. You declare your roles and permissions in code, and every check reads the caller from `ctx.auth`, so a check can never be handed someone else's identity. Adapters for Clerk, WorkOS and Convex Auth are included; another provider takes a few lines.
+Authorisation for [Convex](https://convex.dev): roles, memberships, invitations, time-limited grants and an audit trail, with any sign-in provider. You declare your roles and permissions in code, and every check reads the caller from `ctx.auth`, so a check can never be handed someone else's identity. Adapters for Clerk, WorkOS, Convex Auth and any OpenID Connect provider are included; another provider takes a few lines.
 
 Authentication stays with your sign-in provider. This component decides what a signed-in person may do, and where. Swap the provider, keep the user ids, and every role, membership and grant keeps working.
 
@@ -30,7 +30,7 @@ Checks:
 - **Typed.** Permission and role names are checked by TypeScript against your policy.
 - **Reactive.** Checks run in queries, so a revoked role takes effect at once in every open client.
 - **Issuer locking.** Each kind of scope lists the token issuers it accepts, so a customer account can never hold a staff role.
-- **Step-up.** A check can require a recent sign-in (`freshWithin`), where the provider's token says when the user signed in: WorkOS does; Clerk and Convex Auth don't through Convex today.
+- **Step-up.** A check can require a recent sign-in (`freshWithin`), where the provider's token says when the user signed in: WorkOS and OpenID Connect providers that send `auth_time` do; Clerk and Convex Auth don't through Convex today.
 
 Changes:
 
@@ -66,7 +66,7 @@ export default app;
 
 1. Install and mount the component, as above.
 2. Write `convex/access.ts`: your policy and the `access` client, with the adapter for your sign-in provider ([Your policy](https://convex-access.dev/get-started/policy/)).
-3. Set up your provider: [Clerk](https://convex-access.dev/get-started/clerk/), [WorkOS](https://convex-access.dev/get-started/workos/), [Convex Auth](https://convex-access.dev/get-started/convex-auth/) or [your own](https://convex-access.dev/get-started/write-your-own/).
+3. Set up your provider: [Clerk](https://convex-access.dev/get-started/clerk/), [WorkOS](https://convex-access.dev/get-started/workos/), [Convex Auth](https://convex-access.dev/get-started/convex-auth/), [any OIDC provider](https://convex-access.dev/get-started/oidc/) or [your own](https://convex-access.dev/get-started/write-your-own/).
 4. Check in your functions ([Your first check](https://convex-access.dev/get-started/first-check/)):
 
 ```ts

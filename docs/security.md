@@ -32,6 +32,7 @@ This page sets out what convex-access guarantees, what your app must still do, a
 - **Clerk:** no step-up today. Convex doesn't pass Clerk's `fva` claim to `getUserIdentity()`, so every `freshWithin` check fails with `REVERIFY`. Email invitations need `email_verified` in the token. See [Clerk set-up](get-started/clerk.md).
 - **WorkOS:** `verifiedAt` is the sign-in time, not a re-verification. The default access token carries no email, so email invitations need a WorkOS JWT template. See [WorkOS set-up](get-started/workos.md).
 - **Convex Auth:** no step-up and no email invitations. See [Convex Auth set-up](get-started/convex-auth.md).
+- **Any OIDC provider:** `verifiedAt` is the sign-in time, not a re-verification; a refreshed token keeps it. A token without `auth_time` fails every `freshWithin` check. See [Any OIDC provider set-up](get-started/oidc.md).
 
 ## Why not convex-authz?
 
