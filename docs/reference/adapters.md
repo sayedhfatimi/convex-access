@@ -1,6 +1,6 @@
 # Adapters
 
-Turn the request's sign-in into a caller. Each adapter has its own entry point: `@sayedhfatimi/convex-access/clerk`, `/workos` and `/convex-auth`. `combine` and the types are exported from `@sayedhfatimi/convex-access`. The set-up pages are [Clerk](../get-started/clerk.md), [WorkOS](../get-started/workos.md), [Convex Auth](../get-started/convex-auth.md) and [Write your own adapter](../get-started/write-your-own.md).
+Turn the request's sign-in into a caller. Each adapter has its own entry point: `@sayedhfatimi/convex-access/clerk`, `/workos`, `/convex-auth` and `/oidc`. `combine` and the types are exported from `@sayedhfatimi/convex-access`. The set-up pages are [Clerk](../get-started/clerk.md), [WorkOS](../get-started/workos.md), [Convex Auth](../get-started/convex-auth.md), [any OIDC provider](../get-started/oidc.md) and [Write your own adapter](../get-started/write-your-own.md).
 
 ## `clerk`
 
@@ -100,6 +100,30 @@ export type ConvexAuthComponent = {
 ```
 
 The slice of the Convex Auth component the adapter calls. Pass `components.auth`.
+
+## `oidc`
+
+```ts
+export function oidc(opts: { issuers?: readonly string[] } = {}): Adapter {
+```
+
+The adapter for any OpenID Connect provider whose ID tokens Convex trusts through a `customJwt` provider, from `@sayedhfatimi/convex-access/oidc`.
+
+**Parameters:**
+
+- `opts` (object), default `{}`:
+  - `issuers` (`readonly string[]`), optional. As for [`clerk`](#clerk).
+
+**Returns:** an [`Adapter`](#adapter). Its caller has `subject` (the token's `sub`), `issuer` (trailing slash stripped), `email` and `emailVerified` as for [`clerk`](#clerk), and `verifiedAt` from `auth_time` (seconds, turned into milliseconds) when it is a number. It never has `sessionId`, even when the token carries `sid`.
+
+**Behaviour:**
+
+- It reads only those standard claims, so it works the same for any provider.
+- `auth_time` is the sign-in time, not a re-verification, so `freshWithin` means "signed in within". A refreshed token keeps the `auth_time` of the sign-in it came from.
+- Other claims are not part of the caller. Read them from `ctx.auth.getUserIdentity()` where a function needs them.
+- `null` when signed out, and in an HTTP action without a token.
+
+**See also:** [Any OIDC provider set-up](../get-started/oidc.md).
 
 ## `combine`
 

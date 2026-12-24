@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clerk } from "./clerk.js";
 import { combine } from "./combine.js";
 import { convexAuth } from "./convexAuth.js";
+import { oidc } from "./oidc.js";
 import type { Adapter, AdapterCtx } from "./types.js";
 import { workos } from "./workos.js";
 
@@ -112,6 +113,66 @@ describe("workos", () => {
   });
 });
 
+describe("oidc", () => {
+  // The claims as Convex's customJwt form passes them: raw keys, JSON types
+  // kept. The extra claims stand for any provider-specific ones, which the
+  // adapter leaves out of the caller.
+  const token = (extra: Record<string, unknown> = {}) =>
+    id({
+      subject: "user_01",
+      issuer: "https://auth.example.com",
+      auth_time: 1234,
+      email: "a@b.c",
+      email_verified: true,
+      acr: "0",
+      amr: ["pwd"],
+      staff: true,
+      ...extra,
+    });
+
+  it("maps sub, iss, auth_time and the email claims, and nothing else", async () => {
+    const c = await oidc()({ auth: authWith(token()) });
+    expect(c).toEqual({
+      subject: "user_01",
+      issuer: "https://auth.example.com",
+      verifiedAt: 1_234_000,
+      email: "a@b.c",
+      emailVerified: true,
+    });
+  });
+
+  it("omits verifiedAt when auth_time is not a number", async () => {
+    for (const auth_time of ["1234", undefined, null, Number.NaN]) {
+      const c = await oidc()({ auth: authWith(token({ auth_time })) });
+      expect(c).not.toBeNull();
+      expect(c && "verifiedAt" in c).toBe(false);
+    }
+  });
+
+  it("omits email and emailVerified when the token has neither", async () => {
+    const c = await oidc()({
+      auth: authWith(token({ email: undefined, email_verified: undefined })),
+    });
+    expect(c).toEqual({
+      subject: "user_01",
+      issuer: "https://auth.example.com",
+      verifiedAt: 1_234_000,
+    });
+  });
+
+  it("sets no sessionId, even from a sid claim", async () => {
+    const c = await oidc()({ auth: authWith(token({ sid: "s" })) });
+    expect(c && "sessionId" in c).toBe(false);
+  });
+
+  it("strips a trailing slash from the issuer", async () => {
+    const c = await oidc()({
+      auth: authWith(token({ issuer: "https://auth.example.com/" })),
+    });
+    expect(c?.issuer).toBe("https://auth.example.com");
+  });
+});
+
 describe("emailVerified", () => {
   const cases: [string, Record<string, unknown>, boolean | undefined][] = [
     ["standard field", { emailVerified: true }, true],
@@ -124,6 +185,7 @@ describe("emailVerified", () => {
     for (const [pn, adapter] of [
       ["clerk", clerk()],
       ["workos", workos()],
+      ["oidc", oidc()],
     ] as const) {
       it(`${pn}: ${name}`, async () => {
         const c = await adapter({ auth: authWith(id(extra)) });
@@ -199,6 +261,7 @@ describe("every adapter", () => {
   const all: [string, Adapter][] = [
     ["clerk", clerk()],
     ["workos", workos()],
+    ["oidc", oidc()],
     ["convexAuth", convexAuth()],
   ];
   for (const [name, adapter] of all) {
@@ -236,6 +299,7 @@ describe("issuers option", () => {
   const listed: [string, Adapter][] = [
     ["clerk", clerk({ issuers: [`${CLERK}/`] })],
     ["workos", workos({ issuers: [CLERK] })],
+    ["oidc", oidc({ issuers: [CLERK] })],
     ["convexAuth", convexAuth({ issuers: [CLERK] })],
   ];
   for (const [name, adapter] of listed) {
@@ -286,6 +350,7 @@ describe("issuers option", () => {
     const make: [string, (issuers: string[]) => Adapter][] = [
       ["clerk", (issuers) => clerk({ issuers })],
       ["workos", (issuers) => workos({ issuers })],
+      ["oidc", (issuers) => oidc({ issuers })],
       ["convexAuth", (issuers) => convexAuth({ issuers })],
     ];
     for (const [name, build] of make) {

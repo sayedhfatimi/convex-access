@@ -38,6 +38,7 @@ const referenceSources = Object.values(
         "../../src/shared/match.ts",
         "../../src/adapters/clerk.ts",
         "../../src/adapters/workos.ts",
+        "../../src/adapters/oidc.ts",
         "../../src/adapters/convexAuth.ts",
         "../../src/adapters/combine.ts",
         "../../src/adapters/types.ts",
