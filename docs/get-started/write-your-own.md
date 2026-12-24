@@ -1,14 +1,14 @@
 # Write your own adapter
 
-This page writes an adapter for a provider convex-access does not ship one for.
+This page writes an adapter for a provider convex-access does not ship one for. A provider that issues standard OpenID Connect ID tokens needs none: use [`oidc()`](oidc.md).
 
 ## What an adapter is
 
 An adapter is a function from the request's `ctx.auth` to a `Caller`, or `null` when nobody is signed in. Convex has already verified the token; the adapter only reads its claims.
 
 ```ts
-/** An adapter for any OpenID Connect provider Convex accepts, such as Auth0. */
-export const oidc: Adapter = async ({ auth }) => {
+/** A hand-written adapter, for a provider none of the shipped ones fit. */
+export const myAdapter: Adapter = async ({ auth }) => {
   // An HTTP action without a token throws here: that is "signed out".
   const identity = await auth.getUserIdentity().catch(() => null);
   if (!identity) return null;
@@ -27,9 +27,9 @@ export const oidc: Adapter = async ({ auth }) => {
   return caller;
 };
 
-export const accessOnOidc = defineAccess(components.access, {
+export const accessOnMyAdapter = defineAccess(components.access, {
   ...policy,
-  adapter: oidc,
+  adapter: myAdapter,
 });
 ```
 

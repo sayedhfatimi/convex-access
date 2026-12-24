@@ -81,7 +81,7 @@ The app-side client class. Build it with [`defineAccess`](#defineaccess), which 
 
 ```ts
 export type AccessConfig = {
-  /** Derives the caller from `ctx.auth`: `clerk()`, `workos()`, `convexAuth()` or your own. */
+  /** Derives the caller from `ctx.auth`: `clerk()`, `workos()`, `oidc()`, `convexAuth()` or your own. */
   adapter: Adapter;
   /**
    * Maps the provider subject to your own user id; `null` means no caller.
@@ -98,7 +98,7 @@ What `defineAccess` takes besides the policy.
 
 ## `adapter`
 
-The [`Adapter`](adapters.md#adapter) that turns `ctx.auth` into a [`Caller`](adapters.md#caller): [`clerk()`](adapters.md#clerk), [`workos()`](adapters.md#workos), [`convexAuth()`](adapters.md#convexauth), several through [`combine`](adapters.md#combine), or your own. Required.
+The [`Adapter`](adapters.md#adapter) that turns `ctx.auth` into a [`Caller`](adapters.md#caller): [`clerk()`](adapters.md#clerk), [`workos()`](adapters.md#workos), [`convexAuth()`](adapters.md#convexauth), [`oidc()`](adapters.md#oidc), several through [`combine`](adapters.md#combine), or your own. Required.
 
 **See also:** [Capabilities](../providers/README.md), [Write your own adapter](../get-started/write-your-own.md).
 

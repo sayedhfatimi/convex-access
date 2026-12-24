@@ -18,7 +18,9 @@
     "authorization",
     "rbac",
     "clerk",
-    "workos"
+    "workos",
+    "oidc",
+    "openid-connect"
   ],
   "type": "module",
   "scripts": {
@@ -59,6 +61,10 @@
     "./workos": {
       "types": "./dist/adapters/workos.d.ts",
       "default": "./dist/adapters/workos.js"
+    },
+    "./oidc": {
+      "types": "./dist/adapters/oidc.d.ts",
+      "default": "./dist/adapters/oidc.js"
     },
     "./convex-auth": {
       "types": "./dist/adapters/convexAuth.d.ts",

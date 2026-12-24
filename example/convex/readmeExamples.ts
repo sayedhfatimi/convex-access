@@ -15,6 +15,7 @@ import {
 import { v } from "convex/values";
 import { clerk } from "../../src/adapters/clerk.js";
 import { convexAuth } from "../../src/adapters/convexAuth.js";
+import { oidc } from "../../src/adapters/oidc.js";
 import { workos } from "../../src/adapters/workos.js";
 import {
   type Adapter,
@@ -711,14 +712,20 @@ export const accessOnWorkos = defineAccess(components.access, {
   adapter: workos(),
 });
 
+/** Any OIDC provider, trusted through a `customJwt` provider in auth.config.ts. */
+export const accessOnOidc = defineAccess(components.access, {
+  ...policy,
+  adapter: oidc({ issuers: ["https://auth.example.com"] }),
+});
+
 /** Convex Auth 2.x, mounted as `components.auth`. */
 export const accessOnConvexAuth = defineAccess(components.access, {
   ...policy,
   adapter: convexAuth(),
 });
 
-/** An adapter for any OpenID Connect provider Convex accepts, such as Auth0. */
-export const oidc: Adapter = async ({ auth }) => {
+/** A hand-written adapter, for a provider none of the shipped ones fit. */
+export const myAdapter: Adapter = async ({ auth }) => {
   // An HTTP action without a token throws here: that is "signed out".
   const identity = await auth.getUserIdentity().catch(() => null);
   if (!identity) return null;
@@ -737,9 +744,9 @@ export const oidc: Adapter = async ({ auth }) => {
   return caller;
 };
 
-export const accessOnOidc = defineAccess(components.access, {
+export const accessOnMyAdapter = defineAccess(components.access, {
   ...policy,
-  adapter: oidc,
+  adapter: myAdapter,
 });
 
 /** Your users table, keyed by the provider's issuer and subject together. */

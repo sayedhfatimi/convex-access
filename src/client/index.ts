@@ -110,7 +110,7 @@ export const ACCESS_ERROR_CODES = [
 
 /** What `defineAccess` takes besides the policy. */
 export type AccessConfig = {
-  /** Derives the caller from `ctx.auth`: `clerk()`, `workos()`, `convexAuth()` or your own. */
+  /** Derives the caller from `ctx.auth`: `clerk()`, `workos()`, `oidc()`, `convexAuth()` or your own. */
   adapter: Adapter;
   /**
    * Maps the provider subject to your own user id; `null` means no caller.
