@@ -1,0 +1,42 @@
+{
+  "get-started/README.md": { "title": "Get started", "weight": 10 },
+  "get-started/policy.md": { "title": "Your policy", "weight": 20 },
+  "get-started/first-check.md": { "title": "Your first check", "weight": 30 },
+  "get-started/clerk.md": { "title": "Clerk set-up", "weight": 40 },
+  "get-started/workos.md": { "title": "WorkOS set-up", "weight": 50 },
+  "get-started/convex-auth.md": { "title": "Convex Auth set-up", "weight": 60 },
+  "get-started/oidc.md": { "title": "Any OIDC provider set-up", "weight": 65 },
+  "get-started/write-your-own.md": {
+    "title": "Write your own adapter",
+    "weight": 70
+  },
+  "scopes-and-roles.md": { "title": "Scopes and roles", "weight": 80 },
+  "ownership.md": { "title": "Ownership", "weight": 90 },
+  "invitations.md": { "title": "Invitations", "weight": 100 },
+  "grants.md": { "title": "Grants", "weight": 110 },
+  "staff-reach.md": { "title": "Staff reach", "weight": 120 },
+  "system-changes.md": { "title": "The system path", "weight": 130 },
+  "machine-callers.md": { "title": "Machine callers", "weight": 140 },
+  "audit-and-erasure.md": { "title": "Audit and erasure", "weight": 150 },
+  "record-level.md": { "title": "Record-level rules", "weight": 160 },
+  "providers/README.md": { "title": "Providers", "weight": 170 },
+  "providers/moving-between-providers.md": {
+    "title": "Moving between providers",
+    "weight": 180
+  },
+  "security.md": { "title": "Security model", "weight": 165 },
+  "reference/README.md": { "title": "API reference", "weight": 200 },
+  "reference/access-client.md": { "title": "Access client", "weight": 210 },
+  "reference/policy.md": { "title": "Policy", "weight": 220 },
+  "reference/checks.md": { "title": "Checks", "weight": 230 },
+  "reference/members.md": { "title": "Members", "weight": 240 },
+  "reference/invitations.md": { "title": "Invitations", "weight": 250 },
+  "reference/grants.md": { "title": "Grants", "weight": 260 },
+  "reference/audit.md": { "title": "Audit", "weight": 270 },
+  "reference/system.md": { "title": "System path", "weight": 280 },
+  "reference/adapters.md": { "title": "Adapters", "weight": 290 },
+  "reference/record-level.md": { "title": "Record-level rules", "weight": 300 },
+  "reference/errors.md": { "title": "Errors", "weight": 310 },
+  "reference/mounting.md": { "title": "Mounting", "weight": 320 },
+  "reference/testing.md": { "title": "Testing", "weight": 330 }
+}
